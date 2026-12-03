@@ -285,6 +285,11 @@ const config: ExpoConfig = {
     // its shadow on a white field — and iOS masks every icon to its own shape: given that picture, the phone drew a
     // white frame around a smaller red square. iOS wants the square whole and draws the corners itself.
     icon: './assets/ios-icon.png',
+    // The answer App Store Connect otherwise asks of every build, and holds it back from TestFlight until it is given:
+    // the app encrypts nothing itself. Its connections are the system's HTTPS, its secrets the system's keychain, and
+    // what it draws from expo-crypto is a random identifier; the encrypting store MMKV could open is opened without a
+    // key. 0.1.7 carried the same answer, written by hand into a generated Info.plist that the next prebuild erased.
+    config: { usesNonExemptEncryption: false },
   },
   android: {
     package: IDENTITY.id,
