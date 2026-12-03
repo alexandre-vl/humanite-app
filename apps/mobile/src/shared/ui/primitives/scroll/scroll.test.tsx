@@ -49,6 +49,25 @@ describe('Scroll', () => {
     expect((await region()).props['contentInsetAdjustmentBehavior']).toBe('automatic');
   });
 
+  /**
+   * The player floats over the foot of an article, which runs on under it, and the last line has to be scrolled clear of
+   * it all the same. The harness lends no inset over the home indicator, so what floats is added whole.
+   */
+  it('laisse sa fin défiler au-dessus de ce qui flotte sur son pied', async () => {
+    await render(
+      <Scroll axis="vertical" foot={86}>
+        <View testID="sous-le-lecteur" />
+      </Scroll>,
+    );
+    const page = scrollViewAbove(screen.getByTestId('sous-le-lecteur'), 'la région ne rend aucune vue défilante');
+    expect(page.props['contentInset']).toEqual({ bottom: 86 });
+    expect(page.props['scrollIndicatorInsets']).toEqual({ bottom: 86 });
+  });
+
+  it('ne s’allonge de rien quand rien ne flotte sur son pied', async () => {
+    expect((await region()).props['contentInset']).toEqual({ bottom: 0 });
+  });
+
   it('laisse une bande qui défile en travers sans rien lui prêter', async () => {
     await render(
       <Scroll axis="horizontal">

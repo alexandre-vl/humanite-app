@@ -1,7 +1,7 @@
 export {
   ListenArticle,
   ListeningAccessory,
-  ListeningDock,
+  ListeningCapsule,
   ListeningPlayer,
   PLAYER_RIDES_THE_TAB_BAR,
   useAnythingListened,

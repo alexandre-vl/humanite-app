@@ -166,6 +166,7 @@ export const FR = {
   'settings.preview.text':
     'Les grévistes de la raffinerie ont voté la reconduction du mouvement jusqu’à lundi, au terme d’une assemblée générale qui a réuni près de six cents salariés.',
   'settings.reset': 'Réinitialiser',
+  'share.article': 'Partager l’article',
   'signIn.screen': 'Connexion',
   'signIn.title': 'Se connecter',
   'signIn.message':

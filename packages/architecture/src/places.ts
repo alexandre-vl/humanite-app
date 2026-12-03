@@ -234,6 +234,7 @@ export const MODULES = {
   '@huma/remote-api': { places: ['api'], except: [] },
   '@shopify/flash-list': { places: ['primitive'], except: [] },
   'expo-font': { places: ['app'], except: [] },
+  'expo-glass-effect': { places: ['primitive'], except: [] },
   'expo-linking': { places: ['lib'], except: [] },
   'expo-router': { places: ['app', 'lib', 'page'], except: [] },
   'expo-image': { places: ['primitive'], except: [] },

@@ -49,6 +49,9 @@ export const ICONS = {
   // lies behind it is the size, the faces and the light or the dark, and none of those is a setting of the machine.
   reading: { ios: 'textformat.size', android: 'format_size' },
   search: { ios: 'magnifyingglass', android: 'search' },
+  // Handing what is on screen to another app. Each platform has its own mark for it, the one its share sheet answers
+  // to: iOS draws the tray with an arrow leaving it, Android the three joined dots.
+  share: { ios: 'square.and.arrow.up', android: 'share' },
 } as const satisfies Readonly<Record<string, IconSymbol>>;
 
 /**

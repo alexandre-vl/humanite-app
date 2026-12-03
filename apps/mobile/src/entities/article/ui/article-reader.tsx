@@ -51,6 +51,11 @@ export type ArticleReaderProps = Readonly<{
    * walled for them, in this app as in the journal's own. The screen decides it, as it decides `onSignIn`.
    */
   onReadOnSite: (() => void) | null;
+  /**
+   * How tall the player floating over the foot of the screen stands, so the last line of the article can be scrolled
+   * clear of it; none when no player floats there. The screen measures it: the reading only makes room.
+   */
+  foot?: number | undefined;
 }>;
 
 /** The two ways past a wall, one per reader: signing in for one who is out, the site for one who is in. */
@@ -69,6 +74,7 @@ type UnderProps = Readonly<{
 type PageProps = Readonly<{
   summary: ArticleSummary;
   onFollow: (url: string) => void;
+  foot: number | undefined;
   children: ReactNode;
 }>;
 
@@ -144,10 +150,10 @@ function Wall({ onSignIn, onReadOnSite }: WallProps): ReactNode {
  * used to close the head whatever came next, and on the four articles in five whose body is kept back the phone drew
  * two rules one gap apart — grey, then red — where one says the same.
  */
-function Page({ summary, onFollow, children }: PageProps): ReactNode {
+function Page({ summary, onFollow, foot, children }: PageProps): ReactNode {
   const styles = useStyles();
   return (
-    <Scroll axis="vertical" style={styles.page} contentStyle={styles.column}>
+    <Scroll axis="vertical" style={styles.page} contentStyle={styles.column} foot={foot}>
       <ArticleTitle title={summary.title} word={formatWord(summary.format)} />
       <ArticleLead article={summary} byline={signatureOf(summary)} onFollow={onFollow} />
       {children}
@@ -189,7 +195,15 @@ function Under({ article, onFollow, onSignIn, onReadOnSite }: UnderProps): React
  * One article, read whole, in one reading: what its body points at comes written into it. The ground it is read on is
  * the screen's to choose — a video's page is dark from its status bar down — and not the reading's.
  */
-export function ArticleReader({ id, known, onFollow, onSignIn, onReadOnSite, audio }: ArticleReaderProps): ReactNode {
+export function ArticleReader({
+  id,
+  known,
+  onFollow,
+  onSignIn,
+  onReadOnSite,
+  audio,
+  foot,
+}: ArticleReaderProps): ReactNode {
   const styles = useStyles();
   const { data: article, status, error, refetch } = useQuery(articleQuery(id));
   if (article === undefined) {
@@ -223,7 +237,7 @@ export function ArticleReader({ id, known, onFollow, onSignIn, onReadOnSite, aud
   // page they keep, and nothing in it is built a second time when the body arrives.
   const head = article ?? known;
   return head === null ? null : (
-    <Page summary={head} onFollow={onFollow}>
+    <Page summary={head} onFollow={onFollow} foot={foot}>
       {audio}
       <Under article={article ?? null} onFollow={onFollow} onSignIn={onSignIn} onReadOnSite={onReadOnSite} />
     </Page>

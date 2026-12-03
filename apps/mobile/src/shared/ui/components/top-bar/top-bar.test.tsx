@@ -88,6 +88,25 @@ describe('TopBar', () => {
     expect(squareAround(screen.getByText('Garder'))).toBe(SPACING.xxxl);
   });
 
+  /**
+   * A second control takes a square of its own, inside the first, and the near end takes an empty one to match: a name
+   * centred between a single square and two would stand half a square off the middle of the screen.
+   */
+  it('pend un second geste dans un carré à lui, en dedans du premier, sans décentrer le nom', async () => {
+    await render(
+      <TopBar
+        title={asDisplayText(NAME)}
+        onBack={jest.fn()}
+        action={<Text>{asDisplayText('Garder')}</Text>}
+        secondAction={<Text>{asDisplayText('Partager')}</Text>}
+      />,
+    );
+    expect(squaresIn(screen.toJSON())).toBe(4);
+    expect(squareAround(screen.getByText('Partager'))).toBe(SPACING.xxxl);
+    const drawn = JSON.stringify(screen.toJSON());
+    expect(drawn.indexOf('Partager')).toBeLessThan(drawn.indexOf('Garder'));
+  });
+
   it('ne dessine aucun retour là où rien n’a poussé l’écran', async () => {
     await render(<TopBar title={asDisplayText(NAME)} />);
     expect(screen.queryByLabelText(t('action.back'))).toBeNull();

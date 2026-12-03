@@ -20,10 +20,16 @@ export type TopBarProps = Readonly<{
   /** What leaving this screen does. A screen nothing pushed is left by the tab bar and takes none. */
   onBack?: (() => void) | undefined;
   /**
-   * The one thing the screen lets a reader do to what it is showing, hung at the far end in the square the way back
-   * is given at the near one — so whatever the control draws, it stands as far from the edge on every screen.
+   * What the screen lets a reader do to what it is showing, hung at the far end in the square the way back is given at
+   * the near one — so whatever the control draws, it stands as far from the edge on every screen.
    */
   action?: ReactNode;
+  /**
+   * A second thing to do to the same thing, hung in a square of its own just inside the first. The near end takes an
+   * empty square to match, so a name between them stays in the middle of the screen. A screen that offers one keeps
+   * both squares while it has nothing to draw in them yet, so nothing moves along the bar when the control arrives.
+   */
+  secondAction?: ReactNode;
 }>;
 
 const useStyles = createStyles((theme) => ({
@@ -83,7 +89,7 @@ export function TopBarButton({ icon, label, onPress }: TopBarButtonProps): React
  * end that took no room when empty would leave a bar with a way back and nothing at the other end centring its name
  * on what the control left over, which is not the middle of anything.
  */
-export function TopBar({ title, names = 'screen', onBack, action }: TopBarProps): ReactNode {
+export function TopBar({ title, names = 'screen', onBack, action, secondAction }: TopBarProps): ReactNode {
   const styles = useStyles();
   return (
     <Box style={styles.bar}>
@@ -94,6 +100,7 @@ export function TopBar({ title, names = 'screen', onBack, action }: TopBarProps)
           </Pressable>
         )}
       </Box>
+      {secondAction === undefined ? null : <Box style={styles.end} />}
       <Box style={styles.middle}>
         {title === undefined ? null : (
           <Text variant={names === 'paper' ? 'masthead' : 'label'} align="center" numberOfLines={1} heading>
@@ -101,6 +108,7 @@ export function TopBar({ title, names = 'screen', onBack, action }: TopBarProps)
           </Text>
         )}
       </Box>
+      {secondAction === undefined ? null : <Box style={styles.end}>{secondAction}</Box>}
       <Box style={styles.end}>{action}</Box>
     </Box>
   );

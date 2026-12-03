@@ -6,11 +6,14 @@ import { Platform } from 'react-native';
 import { Button } from '#components/button';
 import { t } from '#i18n';
 import { DECORATIVE } from '#lib/announce';
+import { pictureOf } from '#api';
+import type { StyleRef } from '#lib/styles';
 import { createStyles, useTheme } from '#lib/styles';
-import { AudioDock, AudioSheet } from '#primitives/audio-sheet';
+import { AudioCapsule, AudioDock, AudioSheet } from '#primitives/audio-sheet';
 import { Box } from '#primitives/box';
 import { Icon } from '#primitives/icon';
 import { ICONS } from '#primitives/icon';
+import { Image } from '#primitives/image';
 import { Pressable } from '#primitives/pressable';
 import { Progress } from '#primitives/progress';
 import { Scroll } from '#primitives/scroll';
@@ -80,23 +83,24 @@ const useStyles = createStyles((theme) => ({
   },
   transcript: { gap: SPACING.md, borderLeftWidth: SIZES.stroke, borderColor: theme.primary, paddingLeft: SPACING.lg },
   notice: { gap: SPACING.md },
-  dock: {
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
-    flexDirection: 'row',
-    gap: SPACING.sm,
+  // No ground of its own, in any of its three places: the strip, the capsule and the bar's glass all draw theirs.
+  dock: { paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm, flexDirection: 'row', alignItems: 'center' },
+  // The picture is as far from the capsule's top, bottom and start as the capsule's curve is wide less its own, so the
+  // two curves share a centre — the picture sits in the capsule's end the way the capsule sits in the glass's corner.
+  capsule: { paddingLeft: SPACING.sm, paddingRight: SPACING.xs, flexDirection: 'row', alignItems: 'center' },
+  accessory: { flex: 1, paddingLeft: SPACING.sm, paddingRight: SPACING.xs, flexDirection: 'row', alignItems: 'center' },
+  heard: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
+  heardWords: { flex: 1 },
+  artwork: {
+    width: SPACING.xxl,
+    height: SPACING.xxl,
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
     alignItems: 'center',
-    backgroundColor: theme.card,
+    justifyContent: 'center',
+    backgroundColor: theme.primary,
   },
-  dockWords: { flex: 1, gap: SPACING.xs },
-  // No ground of its own: the bar draws the capsule, in its own glass.
-  accessory: {
-    flex: 1,
-    paddingHorizontal: SPACING.lg,
-    flexDirection: 'row',
-    gap: SPACING.sm,
-    alignItems: 'center',
-  },
+  picture: { width: SPACING.xxl, height: SPACING.xxl },
 }));
 
 const time = (seconds: number): DisplayText =>
@@ -352,37 +356,90 @@ export const PLAYER_RIDES_THE_TAB_BAR = Platform.OS === 'ios' && Number.parseInt
 /** Whether an article is in the player, for the tab bar to know whether to carry it. */
 export const useAnythingListened = (): boolean => useListening((state) => state.article !== null);
 
-/** What the player is reading and how far it has got, pressed to open the player whole. */
-function Heard({ state, status }: Readonly<{ state: Listening & { article: Article }; status: boolean }>): ReactNode {
+type Hearing = Listening & { article: Article };
+
+/**
+ * What stands for the article in the player, where Music puts a record's sleeve: the picture the paper set over it,
+ * the one its card in a list already drew at this width, and the paper's red under a pair of headphones when it has
+ * none. Round, so that its curve shares a centre with the capsule's end.
+ */
+function Artwork({ article }: Readonly<{ article: Article }>): ReactNode {
+  const styles = useStyles();
+  const theme = useTheme();
+  const visual = pictureOf(article, 'thumbnail');
+  return (
+    <Box style={styles.artwork}>
+      {visual === null ? (
+        <Icon name="headphones" size={SPACING.lg} tintColor={theme.onPrimary} announces={DECORATIVE} />
+      ) : (
+        <Image
+          source={visual.source}
+          recyclingKey={article.id}
+          thumbhash={visual.thumbhash}
+          announces={DECORATIVE}
+          style={styles.picture}
+        />
+      )}
+    </Box>
+  );
+}
+
+/**
+ * What the player is reading and how far it has got, pressed to open the player whole. The title comes first, in the
+ * weight of a label, and where it stands under it in the middle ink, which is the order Music reads a song and its
+ * artist in; the title is said after the name of the button too, which used to say only what pressing it would do.
+ *
+ * The middle ink and not the muted one: the player floats on glass, which takes the colour of what passes under it.
+ * On the iPhone simulator under iOS 27, on 03/12/2026, the muted ink stood at 3.49 to 1 on the glass over a blue sky.
+ */
+function Heard({ state, status }: Readonly<{ state: Hearing; status: boolean }>): ReactNode {
   const styles = useStyles();
   return (
     <Pressable
       role="button"
       label={t('listen.open')}
+      status={state.article.title}
       onPress={() => {
         listening.expand(true);
       }}
-      style={styles.dockWords}
+      style={styles.heard}
     >
-      {status ? (
-        <Text variant="caption" tone="textMuted" numberOfLines={1}>
-          {statusOf(state)}
+      <Artwork article={state.article} />
+      <Box style={styles.heardWords}>
+        <Text variant="label" numberOfLines={1}>
+          {state.article.title}
         </Text>
-      ) : null}
-      <Text variant="label" numberOfLines={1}>
-        {state.article.title}
-      </Text>
+        {status ? (
+          <Text variant="caption" tone="textSecondary" numberOfLines={1}>
+            {statusOf(state)}
+          </Text>
+        ) : null}
+      </Box>
     </Pressable>
   );
 }
 
-const isHearing = (state: Listening): state is Listening & { article: Article } => state.article !== null;
+type MiniatureProps = Readonly<{ state: Hearing; style: StyleRef; compact?: boolean }>;
 
 /**
- * The player docked under the navigator: below the tabs where they cannot carry it, and at the foot of a screen pushed
- * over them, which covers the bar and its accessory with it.
+ * The player in small, the same in every place it is drawn so that it reads as one player wherever the reader meets
+ * it: what it reads, the pause, and the stop. Drawn into a minimised bar it has the room of a word, and keeps the
+ * title and the pause.
  */
-export function ListeningDock(): ReactNode {
+function Miniature({ state, style, compact = false }: MiniatureProps): ReactNode {
+  return (
+    <Box style={style}>
+      <Heard state={state} status={!compact} />
+      <Play state={state} />
+      {compact ? null : <Control icon="clear" label={t('listen.close')} onPress={listening.stop} />}
+    </Box>
+  );
+}
+
+const isHearing = (state: Listening): state is Hearing => state.article !== null;
+
+/** The player docked under the navigator, below the tabs where they cannot carry it. */
+function ListeningDock(): ReactNode {
   const state = useListening();
   const styles = useStyles();
   if (!isHearing(state)) {
@@ -390,19 +447,34 @@ export function ListeningDock(): ReactNode {
   }
   return (
     <AudioDock hidden={state.expanded}>
-      <Box style={styles.dock}>
-        <Heard state={state} status />
-        <Play state={state} />
-        <Control icon="clear" label={t('listen.close')} onPress={listening.stop} />
-      </Box>
+      <Miniature state={state} style={styles.dock} />
     </AudioDock>
   );
 }
 
 /**
- * The player as the tab bar carries it. Above the bar it says what it reads and how far, with the two things done
- * from there — pause, stop; drawn into a minimised bar it has the room of a word, and keeps the title and the pause.
- * Two copies live at once, one for each place, so nothing is kept here: all of it is the store's.
+ * The player at the foot of a screen pushed over the tabs, which covers the bar and its accessory with it. It floats
+ * where the bar's capsule was, in the same shape and with the same things in it, so that opening an article does not
+ * swap the player the reader was looking at for another one.
+ *
+ * It floats over the page, which runs on under it; the screen is told how tall it stands, and nothing once it is gone.
+ */
+export function ListeningCapsule({ onFoot }: Readonly<{ onFoot?: (height: number) => void }>): ReactNode {
+  const state = useListening();
+  const styles = useStyles();
+  if (!isHearing(state)) {
+    return null;
+  }
+  return (
+    <AudioCapsule hidden={state.expanded} onFoot={onFoot}>
+      <Miniature state={state} style={styles.capsule} />
+    </AudioCapsule>
+  );
+}
+
+/**
+ * The player as the tab bar carries it, above the bar and inside it once it has shrunk. Two copies live at once, one
+ * for each place, so nothing is kept here: all of it is the store's.
  */
 export function ListeningAccessory({ inline }: Readonly<{ inline: boolean }>): ReactNode {
   const state = useListening();
@@ -410,13 +482,7 @@ export function ListeningAccessory({ inline }: Readonly<{ inline: boolean }>): R
   if (!isHearing(state)) {
     return null;
   }
-  return (
-    <Box style={styles.accessory}>
-      <Heard state={state} status={!inline} />
-      <Play state={state} />
-      {inline ? null : <Control icon="clear" label={t('listen.close')} onPress={listening.stop} />}
-    </Box>
-  );
+  return <Miniature state={state} style={styles.accessory} compact={inline} />;
 }
 
 /** The player opened whole, over everything. */

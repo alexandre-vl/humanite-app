@@ -1,5 +1,5 @@
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
-import { Stack } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { preventAutoHideAsync } from 'expo-splash-screen';
 import type { ReactNode } from 'react';
 import { READER } from '#api';
@@ -27,9 +27,18 @@ resumeAlerts();
  *
  * Each screen draws its own bar. The picture uses this stack too: Expo's native zoom transition and its
  * gesture bounds work on a pushed screen, which still covers the article in full.
+ *
+ * The stack's own view is painted from the navigation theme, which no screen option reaches. It shows wherever iOS
+ * shrinks a screen, as around the article while a picture zooms back into it, and React Navigation's default ground
+ * framed the dark paper in light grey (rgb(242, 242, 242)).
  */
 function ThemedStack(): ReactNode {
-  return <Stack screenOptions={chromeOptions(useTheme())} />;
+  const theme = useTheme();
+  return (
+    <ThemeProvider value={{ ...DefaultTheme, colors: { ...DefaultTheme.colors, background: theme.background } }}>
+      <Stack screenOptions={chromeOptions(theme)} />
+    </ThemeProvider>
+  );
 }
 
 const useStyles = createStyles(() => ({ fill: { flex: 1 } }));

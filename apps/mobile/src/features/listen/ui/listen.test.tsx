@@ -7,7 +7,7 @@ import { t } from '#i18n';
 import { firstArticle, renderWithCache } from '#lib/testing';
 import { passagesOf } from '../model/passages';
 import { listening, useListening } from '../model/store';
-import { ListenArticle, ListeningAccessory, ListeningPlayer } from './listen';
+import { ListenArticle, ListeningAccessory, ListeningCapsule, ListeningPlayer } from './listen';
 
 afterEach(async () => {
   await act(() => {
@@ -57,6 +57,20 @@ describe('article audio interface', () => {
     expect(screen.getByText(article.title)).toBeTruthy();
     expect(screen.getByRole('button', { name: t('listen.play') })).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('listen.close') })).toBeNull();
+  });
+  it('floats over an article that covers the bar with the same title, pause and stop the bar carried', async () => {
+    await renderWithCache(<ListeningCapsule />);
+    expect(screen.queryByRole('button', { name: t('listen.open') })).toBeNull();
+    const article = await hear();
+    expect(screen.getByRole('button', { name: t('listen.open'), value: { text: article.title } })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('listen.play') })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: t('listen.open') }));
+    expect(useListening.getState().expanded).toBe(true);
+    await act(() => {
+      listening.expand(false);
+    });
+    await fireEvent.press(screen.getByRole('button', { name: t('listen.close') }));
+    expect(screen.queryByRole('button', { name: t('listen.open') })).toBeNull();
   });
 });
 

@@ -101,6 +101,7 @@ export const WORKSPACE_FILE: WorkspaceFile = {
     'expo-crypto': '57.0.3',
     'expo-dev-client': '57.0.19',
     'expo-font': '57.0.4',
+    'expo-glass-effect': '57.0.4',
     'expo-image': '57.0.5',
     'expo-linking': '57.0.11',
     'expo-router': '57.0.23',

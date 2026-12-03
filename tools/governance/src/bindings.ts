@@ -479,6 +479,7 @@ export const BINDINGS = {
         'guardrail/module-react-native-safe-area-context',
         'guardrail/module-react-native-worklets',
         'guardrail/module-react-native-screens',
+        'guardrail/module-expo-glass-effect',
       ],
       R4: ['guardrail/platform-variant', 'guardrail/platform-variant-primitive'],
     },

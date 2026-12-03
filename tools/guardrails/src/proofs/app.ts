@@ -259,6 +259,12 @@ export function report(done: () => void): void {
       linted({ 'src/pages/home/model/symbol.ts': "export { SymbolView } from 'expo-symbols';\n" }),
     ),
     define(
+      'guardrail/module-expo-glass-effect',
+      'une page qui pose elle-même un verre natif',
+      ['module/expo-glass-effect'],
+      linted({ 'src/pages/home/model/glass.ts': "export { GlassView } from 'expo-glass-effect';\n" }),
+    ),
+    define(
       'guardrail/module-shopify-flash-list',
       'une page qui rend elle-même une liste virtualisée',
       ['module/@shopify/flash-list'],

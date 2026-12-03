@@ -2,20 +2,36 @@ import { ARTICLE_ID } from '@huma/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link, router } from 'expo-router';
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { TopBar } from '#components/top-bar';
 import type { FigureLinkProps } from '#entities/article';
 import { ArticleReader, FigureLinkContext, articleQuery, readsDark, useReadSummary } from '#entities/article';
 import { BookmarkToggle, useBookmarks } from '#features/bookmark';
-import { ListenArticle, ListeningDock, PLAYER_RIDES_THE_TAB_BAR } from '#features/listen';
+import { ListenArticle, ListeningCapsule, PLAYER_RIDES_THE_TAB_BAR } from '#features/listen';
 import { useReaderSession } from '#features/sign-in';
 import { useViewingPicture } from '#features/view-picture';
 import { articleOnSite } from '#config';
 import { t } from '#i18n';
 import { openExternal, PICTURE_HREF, SIGN_IN_HREF, useRouteParams } from '#lib/routing';
+import { createStyles } from '#lib/styles';
 import { Box } from '#primitives/box';
 import { Pressable } from '#primitives/pressable';
 import { Surface } from '#primitives/surface';
 import { ThemeScope } from '#primitives/theme';
+import { ShareArticle } from './share-article';
+
+// Clipping keeps the view from being flattened away, so iOS zooms into it and not into the picture inside.
+const useZoomSourceStyles = createStyles(() => ({ source: { overflow: 'hidden' } }));
+
+/**
+ * What iOS zooms the picture out of and back into. While the zoom reshapes the screen into the photograph, it fills
+ * the shape with the source's own ground; the picture's is the grey it stands on while loading, and a band of it ran
+ * under the photograph on every close. This view paints nothing, so the viewer fades out over the article instead.
+ */
+function ZoomSource({ children }: Readonly<{ children: ReactNode }>): ReactNode {
+  const styles = useZoomSourceStyles();
+  return <Box style={styles.source}>{children}</Box>;
+}
 
 function pictureLink({ figure, children }: FigureLinkProps): ReactNode {
   return (
@@ -28,7 +44,7 @@ function pictureLink({ figure, children }: FigureLinkProps): ReactNode {
     >
       <Pressable role="button" label={t('picture.open')}>
         <Link.AppleZoom>
-          <Box>{children}</Box>
+          <ZoomSource>{children}</ZoomSource>
         </Link.AppleZoom>
       </Pressable>
     </Link>
@@ -80,6 +96,9 @@ export function ArticlePage(): ReactNode {
   // already signed in — for whom a wall is the journal withholding this piece, and not a connection to open. That
   // reader is offered the site instead, where their own connection to the journal is read and not the app's.
   const { offered, connection } = useReaderSession();
+  // How tall the player floating over the foot of the page stands, measured by the player and nothing while it is not
+  // there: the reading makes room under its last line for exactly that, so the end of an article can be read.
+  const [foot, setFoot] = useState(0);
   return (
     <ThemeScope name={known !== null && readsDark(known.format) ? 'dark' : null} screen>
       <Surface>
@@ -90,6 +109,9 @@ export function ArticlePage(): ReactNode {
           // Drawn from whatever is known rather than from the article alone: the mark used to be missing from the
           // bar and to appear in it a moment later, on a page whose headline was already there to be kept.
           action={known === null ? null : <BookmarkToggle summary={known} />}
+          // Handing the article on stands beside keeping it, from the same moment: what is shared is its headline and
+          // its page on the site, both known before the body is.
+          secondAction={known === null ? null : <ShareArticle summary={known} />}
         />
         <FigureLinkContext value={pictureLink}>
           <ArticleReader
@@ -111,10 +133,11 @@ export function ArticlePage(): ReactNode {
                   }
                 : null
             }
+            foot={foot}
           />
         </FigureLinkContext>
-        {/* The article covers the tab bar, and the player the bar carries with it: it is docked at the foot instead. */}
-        {PLAYER_RIDES_THE_TAB_BAR ? <ListeningDock /> : null}
+        {/* The article covers the tab bar, and the player the bar carries with it: it floats where the bar was. */}
+        {PLAYER_RIDES_THE_TAB_BAR ? <ListeningCapsule onFoot={setFoot} /> : null}
       </Surface>
     </ThemeScope>
   );

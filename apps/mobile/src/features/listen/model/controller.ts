@@ -10,11 +10,14 @@ export type Playback = Readonly<{
   loaded: boolean;
   buffering: boolean;
   error: boolean;
+  /** The rate the native player plays at; while it waits, the rate it was asked for. */
+  rate: number;
 }>;
 type Player = Readonly<{
   play: () => void;
   pause: () => void;
-  seek: (seconds: number) => Promise<void>;
+  /** Resolves with the native position where playback now stands. */
+  seek: (seconds: number, precision: 'exact' | 'fragment') => Promise<number>;
   rate: (speed: number) => void;
   close: () => void;
 }>;
@@ -67,6 +70,33 @@ export const EMPTY_LISTENING: Listening = {
   complete: false,
   cues: [],
 };
+/** Estelle's measured pace, pauses included, until the article's own passages give theirs. */
+const SECONDS_PER_CHARACTER = 0.05;
+/** A native position this close before a passage start already belongs to that passage. */
+const CUE_TOLERANCE = 0.05;
+/** iOS ends a playlist still being generated a few seconds before its live end; reopened, it waits for this much audio ahead. */
+const LIVE_HEADROOM = 10;
+/**
+ * iOS plays a stream still being generated at normal speed near its live end, and keeps that speed afterwards. With this
+ * much audio ahead, and at most once per this much audio played, the chosen speed is asked again.
+ */
+const SPEED_HEADROOM = 10;
+const lengthOf = (passages: readonly Passage[]): number =>
+  passages.reduce((sum, passage) => sum + passage.text.length, 0);
+
+/** The whole article's timeline while it is generated: what remains is timed at the pace of what is already spoken. */
+function timelineOf(passages: readonly Passage[], progress: SpeechProgress): number {
+  const last = progress.cues.at(-1);
+  if (progress.complete) {
+    return progress.duration;
+  }
+  if (last === undefined) {
+    return Math.max(progress.duration, lengthOf(passages) * SECONDS_PER_CHARACTER);
+  }
+  const spoken = lengthOf(passages.slice(0, last.index));
+  const pace = spoken > 0 && last.start > 0 ? last.start / spoken : SECONDS_PER_CHARACTER;
+  return Math.max(progress.duration, last.start + lengthOf(passages.slice(last.index)) * pace);
+}
 export function readingKey(article: Article, passages: readonly Passage[]): string {
   let hash = 2166136261;
   for (const character of passages.map((passage) => passage.text).join('\n')) {
@@ -87,6 +117,12 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
   let resumeAt = 0;
   let retries = 0;
   let resumedAt = 0;
+  // Seconds already generated: the furthest a seek can land while `duration` is still an estimate.
+  let available = 0;
+  // The latest seek still in flight; native positions from before it landed are stale.
+  let seeking: object | null = null;
+  // Where the chosen speed was last asked again of a native player that kept another one.
+  let speedAskedAt = -Infinity;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let recoveryDeadline: ReturnType<typeof setTimeout> | null = null;
   const clearRecovery = (): void => {
@@ -103,6 +139,8 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
     state = { ...state, ...patch };
     changed(state);
   };
+  const indexAt = (seconds: number): number =>
+    state.cues.findLast((cue) => cue.start <= seconds + CUE_TOLERANCE)?.index ?? 0;
   const remember = (): void => {
     if (state.article !== null) {
       const seconds = state.stage === 'ended' ? 0 : opening ? Math.max(resumeAt, state.position) : state.position;
@@ -117,6 +155,7 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
     player = null;
     ports.releaseAudio();
     opening = false;
+    seeking = null;
   };
   const fail = (signal: AbortSignal, recoverable = false): void => {
     if (!cancelled(signal)) {
@@ -153,18 +192,35 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
     if (player === null || !Number.isFinite(seconds)) {
       return;
     }
-    const position = Math.max(0, Math.min(state.duration, seconds));
+    // Never past the generated audio, and never backwards for a forward request.
+    const position = Math.max(0, Math.min(Math.max(available, state.position), seconds));
+    update({ position, index: indexAt(position) });
+    if (opening) {
+      // The native player is being placed: it starts where the listener asked last.
+      resumeAt = position;
+      return;
+    }
     const signal = session.signal;
+    const token = {};
+    seeking = token;
     void player
-      .seek(position)
+      .seek(position, 'exact')
       .then(() => {
         if (!cancelled(signal)) {
-          update({ position });
+          // An exact seek outside the buffer stops the iOS player: start it again unless listening was paused meanwhile.
+          if (seeking === token && wanted && state.stage !== 'playing') {
+            player?.play();
+          }
           remember();
         }
       })
       .catch(() => {
         fail(signal);
+      })
+      .finally(() => {
+        if (seeking === token) {
+          seeking = null;
+        }
       });
   };
   const begin = (): void => {
@@ -189,7 +245,18 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
     let resumeReady: (() => void) | null = null;
     const progress = (value: SpeechProgress): void => {
       if (!cancelled(signal)) {
-        update({ complete: value.complete, cues: value.cues, prepared: value.cues.length, duration: value.duration });
+        available = value.duration;
+        if (value.complete && !state.complete) {
+          // A finished stream has no live end left to hold playback at normal speed.
+          speedAskedAt = -Infinity;
+        }
+        update({
+          complete: value.complete,
+          cues: value.cues,
+          prepared: value.cues.length,
+          // The generated length grows passage by passage; scaling progress on it would pull the bar backwards.
+          duration: value.complete ? value.duration : Math.max(timelineOf(state.passages, value), state.position),
+        });
         resumeReady?.();
       }
     };
@@ -214,7 +281,10 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
         return;
       }
       let hasPlayed = false;
-      const native = await ports.player(uri, article.title, (status) => {
+      let stalled = false;
+      // The furthest position a reopened item has started from: a native end there again is the article's own.
+      let reopenedAt = -Infinity;
+      const listen = (status: Playback): void => {
         if (cancelled(signal)) {
           return;
         }
@@ -222,21 +292,39 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
           fail(signal, hasPlayed || recoveryDeadline !== null);
           return;
         }
+        const reached = Math.max(state.position, status.position);
+        if (status.finished && !(state.complete && reached >= available - 1) && reached > reopenedAt + 1) {
+          // iOS ends a playlist still being generated a few seconds before its live end, and never plays that item again.
+          reopenedAt = reached;
+          resumeAt = state.position;
+          opening = true;
+          seeking = null;
+          player?.close();
+          update({ stage: wanted ? 'preparing' : 'paused' });
+          void attach(LIVE_HEADROOM).catch(() => {
+            fail(signal, true);
+          });
+          return;
+        }
         if (status.finished) {
           clearRecovery();
           retries = 0;
           wanted = false;
-          update({ stage: 'ended', position: Math.max(state.duration, status.position), complete: true });
+          const end = Math.max(available, status.position);
+          update({ stage: 'ended', position: end, duration: end, complete: true });
           remember();
           return;
         }
         if (status.buffering) {
+          stalled = true;
           update({ stage: wanted ? (recoveryDeadline === null ? 'preparing' : 'reconnecting') : 'paused' });
           return;
         }
         if (!status.loaded || opening) {
           return;
         }
+        // Until a seek lands, the native clock still reports where playback was, and a stop there is the seek's own.
+        const settled = seeking === null;
         if (status.playing) {
           if (recoveryDeadline !== null) {
             clearRecovery();
@@ -247,14 +335,28 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
           }
           hasPlayed = true;
           wanted = true;
-        } else if (hasPlayed) {
+          const ahead = state.complete || available - status.position >= SPEED_HEADROOM;
+          if (
+            settled &&
+            Math.abs(status.rate - state.speed) > 0.01 &&
+            (stalled || (ahead && Math.abs(status.position - speedAskedAt) >= SPEED_HEADROOM))
+          ) {
+            // iOS resumes a stall at the rate it held before, even when another speed was chosen meanwhile. An ask
+            // near the live end may be held at normal speed again, so only one made with audio ahead waits its turn.
+            if (ahead) {
+              speedAskedAt = status.position;
+            }
+            player?.rate(state.speed);
+          }
+          stalled = false;
+        } else if (hasPlayed && settled) {
           wanted = false;
         }
-        const index = state.cues.findLast((cue) => cue.start <= status.position)?.index ?? 0;
+        const position = settled ? status.position : state.position;
         update({
-          position: status.position,
-          index,
-          duration: Math.max(state.duration, status.duration),
+          position,
+          index: indexAt(position),
+          duration: Math.max(state.duration, position, Number.isFinite(status.duration) ? status.duration : 0),
           stage: status.playing
             ? 'playing'
             : wanted
@@ -263,49 +365,62 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
                 : 'reconnecting'
               : 'paused',
         });
-        remember();
-      });
-      if (cancelled(signal)) {
-        native.close();
-        return;
-      }
-      player = native;
-      native.rate(state.speed);
-      // Never silently restart at zero when a saved position is still being generated.
-      if (resumeAt > state.duration && !state.complete) {
-        await new Promise<void>((resolve, reject) => {
-          const abort = (): void => {
-            resumeReady = null;
-            reject(new Error('Audio cancelled'));
-          };
-          resumeReady = (): void => {
-            if (state.duration >= resumeAt || state.complete) {
-              signal.removeEventListener('abort', abort);
+        if (settled) {
+          remember();
+        }
+      };
+      /** Loads the stream into the native player and places it at `resumeAt` once `ahead` seconds past it are generated. */
+      const attach = async (ahead: number): Promise<void> => {
+        const native = await ports.player(uri, article.title, listen);
+        if (cancelled(signal)) {
+          native.close();
+          return;
+        }
+        player = native;
+        native.rate(state.speed);
+        // Never silently restart at zero when a saved position is still being generated.
+        if (resumeAt + ahead > available && !state.complete) {
+          await new Promise<void>((resolve, reject) => {
+            const abort = (): void => {
               resumeReady = null;
-              resolve();
+              reject(new Error('Audio cancelled'));
+            };
+            resumeReady = (): void => {
+              if (available >= resumeAt + ahead || state.complete) {
+                signal.removeEventListener('abort', abort);
+                resumeReady = null;
+                resolve();
+              }
+            };
+            signal.addEventListener('abort', abort, { once: true });
+            if (cancelled(signal)) {
+              abort();
+            } else {
+              resumeReady();
             }
-          };
-          signal.addEventListener('abort', abort, { once: true });
+          });
+        }
+        // A playlist still being generated opens near its live end, past the first words: place the start explicitly.
+        // The fragment start costs no earlier fragments, and replays at most a second after an interruption.
+        let target = Number.NaN;
+        let landed = 0;
+        while (target !== Math.min(resumeAt, available)) {
+          target = Math.min(resumeAt, available);
+          landed = await native.seek(target, 'fragment');
           if (cancelled(signal)) {
-            abort();
-          } else {
-            resumeReady();
+            native.close();
+            return;
           }
-        });
-      }
-      if (resumeAt > 0) {
-        await native.seek(Math.min(resumeAt, state.duration));
-      }
-      if (cancelled(signal)) {
-        native.close();
-        return;
-      }
-      opening = false;
-      if (wanted) {
-        native.play();
-      } else {
-        update({ stage: 'paused' });
-      }
+        }
+        opening = false;
+        update({ position: landed, index: indexAt(landed) });
+        if (wanted) {
+          native.play();
+        } else {
+          update({ stage: 'paused' });
+        }
+      };
+      await attach(0);
     };
     void prepare().catch(() => {
       fail(signal, recoveryDeadline !== null);
@@ -317,13 +432,15 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
     remember();
     wanted = false;
     release();
+    available = 0;
     update({ ...EMPTY_LISTENING, speed: state.speed });
   };
   const jump = (index: number): void => {
     if (!Number.isFinite(index)) {
       return;
     }
-    const cue = state.cues[Math.max(0, Math.min(state.cues.length - 1, Math.floor(index)))];
+    // A passage not generated yet has no start: stay, rather than fall back to the last one behind.
+    const cue = state.cues[Math.max(0, Math.floor(index))];
     if (cue !== undefined) {
       seek(cue.start);
     }
@@ -392,6 +509,7 @@ export function createListening(ports: ListeningPorts, changed: (state: Listenin
     speed: (): void => {
       const speeds = [0.8, 1, 1.15, 1.3, 1.5];
       const speed = speeds[(speeds.indexOf(state.speed) + 1) % speeds.length] ?? 1;
+      speedAskedAt = -Infinity;
       player?.rate(speed);
       update({ speed });
     },

@@ -5,12 +5,17 @@ import { render, screen } from '@testing-library/react-native';
 import { setBackgroundColorAsync } from 'expo-system-ui';
 import type { ReactNode } from 'react';
 import { Appearance, Text } from 'react-native';
-import { useTheme } from '../../../lib/styles';
+import { useTheme, useThemeName } from '../../../lib/styles';
 import { ThemeRoot } from './theme-root';
 
 /** A subtree that says which ground it was given to paint on. */
 function GroundProbe(): ReactNode {
   return <Text>{useTheme().background}</Text>;
+}
+
+/** A subtree that says which theme it is told it is painted in, by name, as a view the system draws is told. */
+function NameProbe(): ReactNode {
+  return <Text>{useThemeName()}</Text>;
 }
 
 const groundUnder = async (choice: ThemeChoice): Promise<void> => {
@@ -40,6 +45,25 @@ describe('ThemeRoot', () => {
   it('suit le téléphone tant que le lecteur n’a rien choisi', async () => {
     await groundUnder('system');
     expect(screen.getByText(PALETTE.white)).toBeTruthy();
+  });
+
+  /**
+   * The glass the system draws under the player takes one of its two appearances, and must be given the paper's: a
+   * glass left to a light phone was drawn light over a page the reader had chosen dark.
+   */
+  it('nomme le thème du papier à ce que le système dessine, quel que soit celui du téléphone', async () => {
+    const view = await render(
+      <ThemeRoot choice="dark">
+        <NameProbe />
+      </ThemeRoot>,
+    );
+    expect(screen.getByText('dark')).toBeTruthy();
+    await view.rerender(
+      <ThemeRoot choice="light">
+        <NameProbe />
+      </ThemeRoot>,
+    );
+    expect(screen.getByText('light')).toBeTruthy();
   });
 
   /**

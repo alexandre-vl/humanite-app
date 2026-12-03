@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import { ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { StyleRef } from '../../../lib/styles';
 import { createStyles } from '../../../lib/styles';
 
@@ -21,6 +22,12 @@ export type ScrollProps = Readonly<{
    * measurement taken from what the region has laid out, not a token, and leaving it out leaves the region alone.
    */
   at?: number | undefined;
+  /**
+   * How tall what floats over the foot of the region stands, from the bottom of the screen up: the region's end then
+   * scrolls clear of it, while what scrolls still runs under it. A measurement, as `at` is, and none when nothing floats
+   * there. Only iOS lends a region room under its content; the player that floats there is drawn on iOS alone.
+   */
+  foot?: number | undefined;
 }>;
 
 /**
@@ -35,10 +42,13 @@ export type ScrollProps = Readonly<{
  * the question every time makes the answer readable at the call site, which is the only place that knows what else the
  * screen mounts.
  */
-export function Scroll({ children, axis, style, contentStyle, at }: ScrollProps): ReactNode {
+export function Scroll({ children, axis, style, contentStyle, at, foot }: ScrollProps): ReactNode {
   const styles = useStyles();
   const scroll = useRef<ScrollView>(null);
   const across = axis === 'horizontal';
+  // iOS already lends the region the inset over the home indicator, below: only what floats higher is added to it.
+  const below = useSafeAreaInsets().bottom;
+  const under = { bottom: across || foot === undefined ? 0 : Math.max(foot - below, 0) };
   useEffect(() => {
     if (at === undefined) {
       return;
@@ -68,6 +78,8 @@ export function Scroll({ children, axis, style, contentStyle, at }: ScrollProps)
       // in the player printed the end of its last paragraph, from 712 to 771 points, under the player at 735, and
       // would not scroll to bring it out. A band that scrolls across is never at the foot of a screen, and is left alone.
       contentInsetAdjustmentBehavior={across ? 'never' : 'automatic'}
+      contentInset={under}
+      scrollIndicatorInsets={under}
     >
       {children}
     </ScrollView>

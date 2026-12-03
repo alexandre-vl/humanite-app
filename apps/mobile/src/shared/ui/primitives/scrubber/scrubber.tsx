@@ -36,11 +36,18 @@ export function Scrubber({
   const fraction = useSharedValue(bounded(value));
   const width = useSharedValue(0);
   const dragging = useSharedValue(false);
+  const releasing = useSharedValue(false);
   useEffect(() => {
     if (!dragging.get()) {
       fraction.set(bounded(value));
     }
   }, [value, fraction, dragging]);
+  // The knob follows `value` again only once the change is handed over, so a progress update that predates it cannot pull it back.
+  const release = (chosen: number): void => {
+    onChange(chosen);
+    releasing.set(false);
+    dragging.set(false);
+  };
   const move = (x: number): void => {
     'worklet';
     if (width.get() > 0) {
@@ -48,6 +55,7 @@ export function Scrubber({
     }
   };
   const drag = Gesture.Pan()
+    .withTestId('scrubber-drag')
     .minDistance(0)
     .onBegin((event) => {
       dragging.set(true);
@@ -57,10 +65,13 @@ export function Scrubber({
       move(event.x);
     })
     .onEnd(() => {
-      scheduleOnRN(onChange, fraction.get());
+      releasing.set(true);
+      scheduleOnRN(release, fraction.get());
     })
     .onFinalize(() => {
-      dragging.set(false);
+      if (!releasing.get()) {
+        dragging.set(false);
+      }
     });
   const fill = useAnimatedStyle(() => ({ width: width.get() * fraction.get() }));
   const knob = useAnimatedStyle(() => ({

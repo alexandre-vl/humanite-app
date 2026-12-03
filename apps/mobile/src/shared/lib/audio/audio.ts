@@ -1,4 +1,5 @@
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import type { AudioStatus } from 'expo-audio';
 
 type Status = Readonly<{
   position: number;
@@ -8,14 +9,18 @@ type Status = Readonly<{
   loaded: boolean;
   buffering: boolean;
   error: boolean;
+  /** The rate the native player plays at; while it waits, the rate it was asked for. */
+  rate: number;
 }>;
 type Playback = Readonly<{
   play: () => void;
   pause: () => void;
-  seek: (seconds: number) => Promise<void>;
+  seek: (seconds: number, precision: 'exact' | 'fragment') => Promise<number>;
   rate: (speed: number) => void;
   close: () => void;
 }>;
+/** iOS reports nothing while AVPlayer waits out a stall: after this long without news during playback, ask it. */
+const STALL_CHECK = 1000;
 
 /** One native player and Android foreground service for the whole article, with native buffering across all generated passages. */
 export function createAudioSession(): Readonly<{
@@ -48,7 +53,12 @@ export function createAudioSession(): Readonly<{
       let closed = false;
       const isClosed = (): boolean => closed;
       let cancelLoad = (): void => undefined;
-      const subscription = native.addListener('playbackStatusUpdate', (status) => {
+      let stall: ReturnType<typeof setTimeout> | null = null;
+      const forward = (status: AudioStatus): void => {
+        if (stall !== null) {
+          clearTimeout(stall);
+          stall = null;
+        }
         if (!closed) {
           update({
             position: status.currentTime,
@@ -58,12 +68,22 @@ export function createAudioSession(): Readonly<{
             loaded: status.isLoaded,
             buffering: status.isBuffering,
             error: status.error !== null,
+            rate: status.playbackRate,
           });
+          if (status.playing) {
+            stall = setTimeout(() => {
+              forward(native.currentStatus);
+            }, STALL_CHECK);
+          }
         }
-      });
+      };
+      const subscription = native.addListener('playbackStatusUpdate', forward);
       const close = (): void => {
         if (!closed) {
           closed = true;
+          if (stall !== null) {
+            clearTimeout(stall);
+          }
           subscription.remove();
           cancelLoad();
           native.pause();
@@ -108,10 +128,13 @@ export function createAudioSession(): Readonly<{
               native.pause();
             }
           },
-          seek: async (seconds) => {
+          seek: async (seconds, precision) => {
             if (!closed) {
-              await native.seekTo(seconds);
+              // Without tolerances iOS lands up to a fragment away from a passage start. An exact seek outside the
+              // buffer first reads about sixteen earlier fragments; a fragment seek lands at most one fragment early.
+              await (precision === 'exact' ? native.seekTo(seconds, 0, 0) : native.seekTo(seconds, undefined, 0));
             }
+            return native.currentTime;
           },
           rate: (speed) => {
             if (!closed) {
