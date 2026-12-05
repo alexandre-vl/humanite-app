@@ -7,6 +7,7 @@ import { content } from '#api';
 import { t } from '#i18n';
 import { formatPublished } from '#lib/format';
 import { firstArticle, layersOf, renderWithCache, settle, standfirstOf, styleOf } from '#lib/testing';
+import { articleQuery } from '../api/queries';
 import { ArticleReader } from './article-reader';
 
 /**
@@ -66,7 +67,13 @@ const typesetOf = (text: string): Typeset => {
 
 const read = async (article: Article, onFollow: () => void = () => undefined): Promise<void> => {
   await renderWithCache(
-    <ArticleReader id={article.id} known={null} onFollow={onFollow} onSignIn={null} onReadOnSite={null} />,
+    <ArticleReader
+      reading={articleQuery(article.id)}
+      known={null}
+      onFollow={onFollow}
+      onSignIn={null}
+      onReadOnSite={null}
+    />,
   );
   await settle();
 };
@@ -125,7 +132,13 @@ describe('ArticleReader, face à un corps retenu', () => {
     const article = await reserved();
     const signIn = jest.fn();
     await renderWithCache(
-      <ArticleReader id={article.id} known={null} onFollow={() => undefined} onSignIn={signIn} onReadOnSite={null} />,
+      <ArticleReader
+        reading={articleQuery(article.id)}
+        known={null}
+        onFollow={() => undefined}
+        onSignIn={signIn}
+        onReadOnSite={null}
+      />,
     );
     await settle();
     await fireEvent.press(await screen.findByText(t('article.withheld.signIn')));
@@ -141,7 +154,13 @@ describe('ArticleReader, face à un corps retenu', () => {
     const article = await reserved();
     const onSite = jest.fn();
     await renderWithCache(
-      <ArticleReader id={article.id} known={null} onFollow={() => undefined} onSignIn={null} onReadOnSite={onSite} />,
+      <ArticleReader
+        reading={articleQuery(article.id)}
+        known={null}
+        onFollow={() => undefined}
+        onSignIn={null}
+        onReadOnSite={onSite}
+      />,
     );
     await settle();
     await fireEvent.press(await screen.findByRole('button', { name: t('article.withheld.onSite') }));
@@ -164,7 +183,13 @@ describe('ArticleReader, face à un corps retenu', () => {
     // Le service ne répondra pas : ce qui s'affiche ne peut venir que de ce que l'écran savait en entrant.
     jest.spyOn(content, 'getArticle').mockImplementation(async () => new Promise<Article>(() => undefined));
     await renderWithCache(
-      <ArticleReader id={article.id} known={article} onFollow={() => undefined} onSignIn={null} onReadOnSite={null} />,
+      <ArticleReader
+        reading={articleQuery(article.id)}
+        known={article}
+        onFollow={() => undefined}
+        onSignIn={null}
+        onReadOnSite={null}
+      />,
     );
     await settle();
     expect(screen.getByText(standfirstOf(article))).toBeTruthy();
@@ -178,7 +203,13 @@ describe('ArticleReader, face à un corps retenu', () => {
     const article = await firstArticle(content, 'un chapô', (each) => each.standfirst !== undefined);
     jest.spyOn(content, 'getArticle').mockImplementation(async () => new Promise<Article>(() => undefined));
     await renderWithCache(
-      <ArticleReader id={article.id} known={null} onFollow={() => undefined} onSignIn={null} onReadOnSite={null} />,
+      <ArticleReader
+        reading={articleQuery(article.id)}
+        known={null}
+        onFollow={() => undefined}
+        onSignIn={null}
+        onReadOnSite={null}
+      />,
     );
     await settle();
     expect(screen.queryByText(standfirstOf(article))).toBeNull();
@@ -342,7 +373,13 @@ describe('ArticleReader', () => {
       }),
     );
     await renderWithCache(
-      <ArticleReader id={article.id} known={known} onFollow={() => undefined} onSignIn={null} onReadOnSite={null} />,
+      <ArticleReader
+        reading={articleQuery(article.id)}
+        known={known}
+        onFollow={() => undefined}
+        onSignIn={null}
+        onReadOnSite={null}
+      />,
     );
     await settle();
     expect(await screen.findByText(article.title)).toBeTruthy();

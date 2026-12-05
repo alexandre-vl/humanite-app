@@ -10,7 +10,7 @@ import type {
   SearchQuery,
   SectionId,
 } from '@huma/contracts';
-import { journalPageOf, slugOfPage } from '@huma/contracts';
+import { ContentApiError, slugOfPage } from '@huma/contracts';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { content } from '#api';
@@ -31,6 +31,12 @@ const SEARCH = 'search';
 
 /** The branch one article is filed under, apart from every branch that holds a list of them. */
 const ONE = 'one';
+
+/** Where the article a link names is read, by the page it points at, apart from any read by its id. */
+const LINKED = 'linked';
+
+/** Where the reading that is never asked for is filed: no article, no page, nothing. */
+const IDLE = 'idle';
 
 /**
  * The branch the whole paper in the order it was filed is put under: every section read down to the same day, merged.
@@ -73,6 +79,8 @@ const KEYS = {
   stream: (sections: readonly SectionId[]): readonly string[] => [ARTICLES, STREAM, STEPS, sections.join(' ')],
   search: (text: string): readonly string[] => [ARTICLES, SEARCH, text],
   one: (id: ArticleId): readonly string[] => [ARTICLES, ONE, id],
+  linked: (page: string): readonly string[] => [ARTICLES, ONE, LINKED, page],
+  idle: (): readonly string[] => [ARTICLES, ONE, IDLE],
 } as const;
 
 /**
@@ -212,11 +220,14 @@ const one = (id: ArticleId) =>
   queryOptions({ queryKey: KEYS.one(id), queryFn: async (): Promise<Article> => content.getArticle(id) });
 
 /**
- * The reading of one article: what the reading screen reads, and what the screen around it reads too when it has
- * something of its own to do with the article — both under this one key, so the article is asked for once. The type
- * is read off the factory, which is where the library writes it.
+ * The options of one article's reading, whichever way it is reached: a screen composes them, and the reading screen
+ * and the screen around it read the same options, so the article is asked for once. The type is read off the factory,
+ * which is where the library writes it.
  */
-export const articleQuery = (id: ArticleId): ReturnType<typeof one> => one(id);
+export type ArticleReading = ReturnType<typeof one>;
+
+/** The reading of the article the reader touched: by its id, which the card they touched carried. */
+export const articleQuery = (id: ArticleId): ArticleReading => one(id);
 
 /**
  * Every summary the app is already holding, from every list it has read — the front, each section, the wire, and
@@ -277,31 +288,66 @@ export const articleOfSlug = async (cache: QueryClient, slug: ArticleSlug): Prom
 const PAGES = 'pages';
 
 /**
- * The article a page of the journal's site carries, from the lists the app has read or else from the site itself, or
- * `null` for a page that carries none.
- *
- * It is how a link inside an article finds the piece it points at. A body points back at older pieces as often as at
- * the news, and the newsroom's last ten that serve an alert would rarely hold them: the site holds every one, and
- * names it behind each of its pages (`findArticle`). What the app has read is looked at first, and answers at once
- * when it can. The site's answer is kept under the address for as long as the app runs, the number of a page never
- * changing, so a link touched twice is asked about once.
+ * The number of the piece a page of the journal's site carries, asked of the site (`findArticle`), or `null` for a
+ * page that carries none. It is kept under the page for as long as the cache lasts, on disk included, since the number
+ * of a page never changes: a link touched again, even after the app was closed, is not asked about twice.
  */
-export const articleOfPage = async (cache: QueryClient, address: string): Promise<ArticleId | null> => {
-  const page = journalPageOf(address);
-  if (page === null) {
-    return null;
-  }
-  const slug = slugOfPage(page);
-  const known = slug === null ? undefined : summariesRead(cache).find((summary) => summary.slug === slug);
-  if (known !== undefined) {
-    return known.id;
-  }
-  return cache.query({
+const pieceOf = (page: string) =>
+  queryOptions({
     queryKey: [PAGES, page],
     queryFn: async (): Promise<ArticleId | null> => content.findArticle(page),
     staleTime: Infinity,
   });
+
+/**
+ * What the app already knows of the article a page of the journal carries, without asking anyone: its id, from a list
+ * it has read or from what the site said of the page before, `null` when the site said it carries none, and
+ * `undefined` when nobody has said either yet.
+ *
+ * It answers at once, so the screen a link is touched on can decide where it goes before the finger has left the
+ * glass: an article the app knows of is opened as a card opens it, and only a page nobody has spoken for yet is left
+ * for the site to name (`linkedArticleQuery`).
+ */
+export const knownPieceOf = (cache: QueryClient, page: string): ArticleId | null | undefined => {
+  const slug = slugOfPage(page);
+  const listed = slug === null ? undefined : summariesRead(cache).find((summary) => summary.slug === slug);
+  return listed?.id ?? cache.getQueryData(pieceOf(page).queryKey);
 };
+
+/**
+ * The reading of the article a link inside another one points at, by the page it names (ADR-0046).
+ *
+ * A body points back at older pieces as often as at the news, and no route of the service takes the address of one:
+ * the site names the piece behind each of its pages, and the service then reads it by that number. Both are one
+ * reading, so the screen that opened on the link stands in for the article from the touch until the article is there,
+ * and says, in the reading's own words, why when it cannot be. A page the site names no piece behind fails as an
+ * article the service does not have, `not-found`: either way it is not one the app can read, and it lives on the site.
+ *
+ * The two steps are asked without retrying, each on its own: this reading retries as every other one does, and a step
+ * that retried inside it would multiply the attempts the reader waits through. Each answer lands under its own key —
+ * the site's under the page, the article under its id — so what one link found serves the next.
+ */
+export const linkedArticleQuery = (page: string): ArticleReading =>
+  queryOptions({
+    queryKey: KEYS.linked(page),
+    queryFn: async ({ client }): Promise<Article> => {
+      const id = await client.query({ ...pieceOf(page), retry: false });
+      if (id === null) {
+        throw new ContentApiError('not-found', `${page} : la page ne porte aucun article`);
+      }
+      return client.query({ ...one(id), retry: false });
+    },
+  });
+
+/**
+ * A reading never asked for, which stands pending for as long as it is read: what a screen on its way out stands on,
+ * when what it was waiting for turned out to live elsewhere and the reader is already being taken there.
+ */
+export const idleArticleQuery: ArticleReading = queryOptions({
+  queryKey: KEYS.idle(),
+  queryFn: async (): Promise<Article> => Promise.reject(new Error('une lecture jamais demandée')),
+  enabled: false,
+});
 
 /**
  * Asks for an article before anyone has asked to read it, and keeps quiet about how it goes.

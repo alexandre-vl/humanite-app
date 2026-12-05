@@ -1,4 +1,4 @@
-import type { Article, ArticleId, ArticleSummary } from '@huma/contracts';
+import type { Article, ArticleSummary } from '@huma/contracts';
 import { SIZES, SPACING } from '@huma/design-tokens';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -8,7 +8,7 @@ import { createStyles } from '#lib/styles';
 import { Box } from '#primitives/box';
 import { Scroll } from '#primitives/scroll';
 import { Text } from '#primitives/text';
-import { articleQuery } from '../api/queries';
+import type { ArticleReading } from '../api/queries';
 import { signatureOf } from '../model/byline';
 import { formatWord } from '../model/format';
 import { stateOf } from '../model/paged-feed';
@@ -19,7 +19,11 @@ import { FeedStandIn } from './feed-stand-in';
 import { ProseStandIn } from './prose-stand-in';
 
 export type ArticleReaderProps = Readonly<{
-  id: ArticleId;
+  /**
+   * The reading of the article: by its id for a card touched, by the page a link names for a link (ADR-0046). The
+   * screen composes it, and reads the same one for what it does with the article itself.
+   */
+  reading: ArticleReading;
   audio?: ReactNode;
   /**
    * What the app already knew of this article when the screen opened, or nothing when it knew none of it.
@@ -196,7 +200,7 @@ function Under({ article, onFollow, onSignIn, onReadOnSite }: UnderProps): React
  * the screen's to choose — a video's page is dark from its status bar down — and not the reading's.
  */
 export function ArticleReader({
-  id,
+  reading,
   known,
   onFollow,
   onSignIn,
@@ -205,7 +209,7 @@ export function ArticleReader({
   foot,
 }: ArticleReaderProps): ReactNode {
   const styles = useStyles();
-  const { data: article, status, error, refetch } = useQuery(articleQuery(id));
+  const { data: article, status, error, refetch } = useQuery(reading);
   if (article === undefined) {
     const state = stateOf(status, error);
     // A source that will not serve this reader the article at all puts up the same wall as one that keeps its body

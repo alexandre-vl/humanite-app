@@ -92,7 +92,7 @@ export const slugOfPage = (address: string): ArticleSlug | null => {
 };
 
 /** A page of the journal's site, over either scheme, on the site's host with or without `www`, and its path. */
-const JOURNAL_PAGE = /^https?:\/\/(?:www\.)?humanite\.fr\/(?<path>[^?#]+)/iu;
+const JOURNAL_ADDRESS = /^https?:\/\/(?:www\.)?humanite\.fr\/(?<path>[^?#]+)/iu;
 
 /**
  * The page of the journal's site an address names, written as the site serves it — over https, on `www`, without a
@@ -102,9 +102,18 @@ const JOURNAL_PAGE = /^https?:\/\/(?:www\.)?humanite\.fr\/(?<path>[^?#]+)/iu;
  * now, and a phone that refuses `http` asks for that one.
  */
 export const journalPageOf = (address: string): string | null => {
-  const path = JOURNAL_PAGE.exec(address)?.groups?.['path'];
+  const path = JOURNAL_ADDRESS.exec(address)?.groups?.['path'];
   return path === undefined ? null : `https://www.humanite.fr/${path}`;
 };
+
+/**
+ * An address naming a page of the journal's site, read as that page (`journalPageOf`): what the screen a link opens
+ * is handed. Any other address fails to parse, so a link from outside the app can open no other site through it.
+ */
+export const JOURNAL_PAGE = z
+  .string()
+  .transform((address) => journalPageOf(address))
+  .pipe(z.string());
 
 /** A section id, its slug — `culture-et-savoir`: lowercase words joined by single hyphens. */
 export const SECTION_ID = z

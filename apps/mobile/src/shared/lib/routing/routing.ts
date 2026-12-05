@@ -17,6 +17,15 @@ export type ArticleHref = Readonly<{ pathname: '/article/[id]'; params: Readonly
  */
 export const articleHref = (id: ArticleId): ArticleHref => ({ pathname: '/article/[id]', params: { id } });
 
+/** Where the article a link points at is read, by the page of the journal it names, as the router takes it. */
+export type LinkedHref = Readonly<{ pathname: '/link'; params: Readonly<{ address: string }> }>;
+
+/**
+ * Where to send a reader who touched a link to a page of the journal nobody has named the piece of yet: the screen
+ * that stands in for the article while the site names it (ADR-0046).
+ */
+export const linkedHref = (page: string): LinkedHref => ({ pathname: '/link', params: { address: page } });
+
 // Neither a section nor a numéro has an address here. A section is a page of the front screen, turned by a swipe or
 // by its name in the band — nowhere a reader is sent. A numéro is not read in the app, and taking one off the shelf
 // opens the paper on the web, at an address the newsroom owns and `NEWSROOM` names.
