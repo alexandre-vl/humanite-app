@@ -34,6 +34,7 @@ const sayingOneThing = (api: ContentApi): ContentApi => ({
   getFeed: async (query) => mislabelled(api.getFeed(query)),
   getLiveFeed: async (query) => mislabelled(api.getLiveFeed(query)),
   getArticle: async (id) => mislabelled(api.getArticle(id)),
+  findArticle: async (page) => mislabelled(api.findArticle(page)),
   search: async (query) => mislabelled(api.search(query)),
 });
 
@@ -61,6 +62,7 @@ const readingExpiryAsWall = (api: ContentApi): ContentApi => ({
   getFeed: async (query) => asRefusal(api.getFeed(query)),
   getLiveFeed: async (query) => asRefusal(api.getLiveFeed(query)),
   getArticle: async (id) => asRefusal(api.getArticle(id)),
+  findArticle: async (page) => asRefusal(api.findArticle(page)),
   search: async (query) => asRefusal(api.search(query)),
 });
 

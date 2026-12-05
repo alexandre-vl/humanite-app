@@ -18,7 +18,12 @@ export const SOURCE: Source = {
   content: forgettingDeadTokens(
     createRemoteApi<AbortSignal>({
       fetch: async (address, init) => {
-        const reply = await fetch(address, { headers: init.headers, signal: init.signal, credentials: 'omit' });
+        const reply = await fetch(address, {
+          method: init.method ?? 'GET',
+          headers: init.headers,
+          signal: init.signal,
+          credentials: 'omit',
+        });
         // The headers are read through the platform's own lookup, which finds a name in any case, as the service
         // writes `X-User-Token` where the request sent `x-user-token`.
         return { status: reply.status, header: (name) => reply.headers.get(name), text: async () => reply.text() };

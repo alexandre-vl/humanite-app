@@ -2,14 +2,14 @@ import { ARTICLE_ID } from '@huma/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { TopBar } from '#components/top-bar';
 import type { FigureLinkProps } from '#entities/article';
 import {
   ArticleReader,
   FigureLinkContext,
   articleQuery,
-  destinationOf,
+  linkDestinationOf,
   readsDark,
   useReadSummary,
 } from '#entities/article';
@@ -19,7 +19,7 @@ import { useReaderSession } from '#features/sign-in';
 import { useViewingPicture } from '#features/view-picture';
 import { articleOnSite } from '#config';
 import { t } from '#i18n';
-import { articleHref, openExternal, PICTURE_HREF, SIGN_IN_HREF, useRouteParams } from '#lib/routing';
+import { articleHref, openExternal, openPage, PICTURE_HREF, SIGN_IN_HREF, useRouteParams } from '#lib/routing';
 import { createStyles } from '#lib/styles';
 import { Box } from '#primitives/box';
 import { Pressable } from '#primitives/pressable';
@@ -75,9 +75,10 @@ function pictureLink({ figure, children }: FigureLinkProps): ReactNode {
  * things one does to an article one is reading — leave it, keep it — belong together and stay. The mark appears with
  * the article, which is what it keeps: the reader below asks for it, and this screen reads the same answer.
  *
- * A link inside the body that names another article of the journal opens in the reader, as an alert does; a link to
- * anything else — a film, another site, a page of the journal that names no article — opens in the app's browser, and
- * the screen is where that is decided: the article knows it is sending a reader somewhere, never where.
+ * A link inside the body that names another article of the journal opens in the reader; another site opens in the
+ * browser the app shows over itself, and a page of the journal that is no article in the reader's own browser, where
+ * their connection to the journal is read. The screen is where that is decided: the article knows it is sending a
+ * reader somewhere, never where.
  *
  * A video is read on the dark page, from the status bar down, whatever the reader's theme: the ground belongs to what
  * is read, as the current app prints its videos. The whole screen is scoped — its bar and the inset over it included —
@@ -107,19 +108,27 @@ export function ArticlePage(): ReactNode {
   // How tall the player floating over the foot of the page stands, measured by the player and nothing while it is not
   // there: the reading makes room under its last line for exactly that, so the end of an article can be read.
   const [foot, setFoot] = useState(0);
-  // A link inside an article asks the same question an alert asks: an address that names an article opens in the
-  // reader, and everything else — another site, a film, a page of the journal that names no article — opens in the
-  // browser the app shows over itself. The answer can take a moment when the article is not already read, because it
-  // may still be among the newsroom's last few; the reader waits for it rather than being sent out and back.
+  // A link inside an article opens the piece it points at in the reader, whenever it was published, and anything else
+  // where it lives (`linkDestinationOf`, `openPage`). Finding the piece can take the site a moment when the app has
+  // not read it; a second touch meanwhile is the same wish, and is not followed twice.
   const cache = useQueryClient();
+  const following = useRef(false);
   const follow = (url: string): void => {
-    void destinationOf(cache, url).then((destination) => {
-      if (destination.kind === 'article') {
-        router.push(articleHref(destination.id));
-      } else {
-        openExternal(destination.address);
-      }
-    });
+    if (following.current) {
+      return;
+    }
+    following.current = true;
+    void linkDestinationOf(cache, url)
+      .then((destination) => {
+        if (destination.kind === 'article') {
+          router.push(articleHref(destination.id));
+        } else {
+          openPage(destination.address);
+        }
+      })
+      .finally(() => {
+        following.current = false;
+      });
   };
   return (
     <ThemeScope name={known !== null && readsDark(known.format) ? 'dark' : null} screen>

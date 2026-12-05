@@ -53,6 +53,7 @@ Chaque décision structurante est consignée dans un ADR. Un ADR accepté ou rej
 | [ADR-0043](0043-les-alertes-du-journal-par-son-propre-onesignal.md)             | Les alertes du journal par son propre OneSignal             | accepté                                                                                  | `dependency`, `guarded-config`, `boundary`, `data-format`                  |
 | [ADR-0044](0044-ecouter-les-articles-avec-estelle-et-un-serveur-pocket-tts.md)  | Écouter les articles avec Estelle et un serveur Pocket TTS  | proposé                                                                                  | `dependency`, `boundary`, `data-format`, `reversal-cost`                   |
 | [ADR-0045](0045-visionneuse-de-photographies-native-sur-android.md)             | Visionneuse de photographies native sur Android             | proposé                                                                                  | `boundary`, `reversal-cost`                                                |
+| [ADR-0046](0046-les-liens-d-un-article-ouvrent-ses-pairs-dans-l-app.md)         | Les liens d’un article ouvrent ses pairs dans l’app         | proposé                                                                                  | `dependency`, `boundary`                                                   |
 
 ## Confirmation
 

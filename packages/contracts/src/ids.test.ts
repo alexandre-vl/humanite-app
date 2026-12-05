@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
-import { ARTICLE_ID, ARTICLE_SLUG, IMAGE_KEY, SECTION_ID, slugOfPage } from './ids.ts';
+import { ARTICLE_ID, ARTICLE_SLUG, IMAGE_KEY, journalPageOf, SECTION_ID, slugOfPage } from './ids.ts';
 import type { ArticleId, ArticleSlug, ImageKey, SectionId } from './ids.ts';
 
 describe('ARTICLE_ID', () => {
@@ -79,6 +79,40 @@ describe('slugOfPage', () => {
       'pas une adresse',
     ]) {
       expect(slugOfPage(address)).toBeNull();
+    }
+  });
+});
+
+describe('journalPageOf', () => {
+  const PAGE = 'https://www.humanite.fr/politique/clemence-guette/un-pacs';
+
+  test('writes a page of the journal as the site serves it, however old the link to it', () => {
+    for (const address of [
+      PAGE,
+      `${PAGE}?utm_source=onesignal`,
+      `${PAGE}#commentaires`,
+      'http://www.humanite.fr/politique/clemence-guette/un-pacs',
+      'https://humanite.fr/politique/clemence-guette/un-pacs',
+      'HTTP://WWW.HUMANITE.FR/politique/clemence-guette/un-pacs',
+    ]) {
+      expect(journalPageOf(address)).toBe(PAGE);
+    }
+    expect(journalPageOf('http://www.humanite.fr/un-titre-sans-rubrique-512345')).toBe(
+      'https://www.humanite.fr/un-titre-sans-rubrique-512345',
+    );
+  });
+
+  test('names no page for another site, another site of the journal, or its front', () => {
+    for (const address of [
+      'https://www.humanite.fr/',
+      'https://humanite.fr',
+      'https://boutique.humanite.fr/abonnement',
+      'https://www.humanite.fr.example.org/politique/un-pacs',
+      'https://exemple.fr/politique/un-pacs',
+      'mailto:relationlecteur@humanite.fr',
+      'pas une adresse',
+    ]) {
+      expect(journalPageOf(address)).toBeNull();
     }
   });
 });

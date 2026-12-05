@@ -37,6 +37,11 @@ export type SearchQuery = PageQuery & Readonly<{ text: Question }>;
  * Nothing here reads several pieces by id. The journal's service has no route for it, and neither thing that asked for
  * one needs it: what a reader keeps is kept with its summary, and what a body points at comes written into the body.
  *
+ * `findArticle` names the piece a page of the journal's site carries, or `null` when the page carries none the source
+ * knows of. A body points at the journal's pages by their address, and no list holds every piece an address can name:
+ * the site does, which tells the number of the piece behind each page. A source without a site — the corpus — knows
+ * no page, and answers `null`; asking is never opening, and a page the source cannot place is still a page.
+ *
  * `getIssues` answers with every numéro at once: a day's paper is a closed thing of a few dozen pieces, and the
  * newsstand stands them in a row. It takes no cursor, because it has no next page — that is what tells a numéro from
  * a feed. A source may have no shelf at all — the journal's numéros are PDF files of a publisher's own reader, which
@@ -47,6 +52,7 @@ export type ContentApi = Readonly<{
   getFeed: (query: FeedQuery) => Promise<Page<ArticleSummary>>;
   getLiveFeed: (query: PageQuery) => Promise<Page<ArticleSummary>>;
   getArticle: (id: ArticleId) => Promise<Article>;
+  findArticle: (page: string) => Promise<ArticleId | null>;
   getIssues?: () => Promise<readonly IssueSummary[]>;
   search: (query: SearchQuery) => Promise<Page<ArticleSummary>>;
 }>;

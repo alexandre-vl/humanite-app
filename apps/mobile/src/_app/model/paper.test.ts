@@ -131,6 +131,7 @@ describe('forgetThePaperWhenTheReaderChanges', () => {
       getFeed: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
       getLiveFeed: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
       getArticle: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
+      findArticle: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
       search: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
     };
     await expect(forgettingDeadTokens(refusing, reader).getFeed({})).rejects.toMatchObject({ code: 'expired' });
@@ -161,6 +162,7 @@ describe('forgetThePaperWhenTheReaderChanges', () => {
       },
       getLiveFeed: async () => Promise.resolve({ items: [], nextCursor: null }),
       getArticle: async () => Promise.reject(new ContentApiError('not-found', 'rien')),
+      findArticle: async () => Promise.resolve(null),
       search: async () => Promise.resolve({ items: [], nextCursor: null }),
     };
     await forgettingDeadTokens(dyingThenReopened, reader).getFeed({});
@@ -200,6 +202,7 @@ describe('forgetThePaperWhenTheReaderChanges', () => {
       getFeed: async () => Promise.reject(new ContentApiError('expired', '403')),
       getLiveFeed: async () => Promise.reject(new ContentApiError('expired', '403')),
       getArticle: async () => Promise.reject(new ContentApiError('expired', '403')),
+      findArticle: async () => Promise.reject(new ContentApiError('expired', '403')),
       search: async () => Promise.reject(new ContentApiError('expired', '403')),
     };
     const door = forgettingDeadTokens(refusing, reader);

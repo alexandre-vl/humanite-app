@@ -5,6 +5,7 @@ export {
   NEWSSTAND_HREF,
   openAppSettings,
   openExternal,
+  openPage,
   SETTINGS_HREF,
   SIGN_IN_HREF,
   useRouteParams,

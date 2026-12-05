@@ -15,6 +15,7 @@ import type {
 } from '@huma/contracts';
 import { ROUTES } from './routes.ts';
 import type { Request, RouteName } from './routes.ts';
+import { pieceOfPage } from './site.ts';
 import { ask } from './transport.ts';
 import type { Ports } from './transport.ts';
 
@@ -136,6 +137,8 @@ export const createRemoteApi = <Signal>(client: Client<Signal>): ContentApi => {
       }
       return answered(ROUTES.article.request(filed.data), readArticle);
     },
+
+    findArticle: async (address: string): Promise<ArticleId | null> => pieceOfPage(client, address),
 
     search: async ({ text, cursor }: SearchQuery): Promise<Page<ArticleSummary>> => {
       const number = pageOf(cursor);

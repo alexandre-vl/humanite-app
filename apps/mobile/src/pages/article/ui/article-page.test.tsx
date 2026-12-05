@@ -1,5 +1,5 @@
-import type { Article } from '@huma/contracts';
-import { ARTICLE_SLUG, ARTICLE_SUMMARY, blocksOf } from '@huma/contracts';
+import type { Article, ArticleId } from '@huma/contracts';
+import { blocksOf, ContentApiError } from '@huma/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
@@ -9,7 +9,7 @@ import { t } from '#i18n';
 import { useViewingPicture } from '#features/view-picture';
 import { useBookmarks } from '#features/bookmark';
 import { useConnection } from '#features/sign-in';
-import { articleHref, openExternal } from '#lib/routing';
+import { articleHref, openExternal, openPage } from '#lib/routing';
 import { everyArticle, firstArticle, renderWithCache, settle, styleOf } from '#lib/testing';
 import { ArticlePage } from './article-page';
 
@@ -38,6 +38,7 @@ jest.mock('#lib/routing', () => ({
   __esModule: true,
   ...jest.requireActual<typeof import('#lib/routing')>('#lib/routing'),
   openExternal: jest.fn(),
+  openPage: jest.fn(),
 }));
 
 /** The article the screen is asked for, set before each render and read back by the mocked route parameters. */
@@ -84,6 +85,7 @@ const withLinkTo = (article: Article, url: string): Article => {
 
 beforeEach(() => {
   jest.mocked(openExternal).mockClear();
+  jest.mocked(openPage).mockClear();
   jest.mocked(router.push).mockClear();
   useBookmarks.setState({ kept: [] });
   useConnection.setState({ connection: 'out' });
@@ -108,26 +110,29 @@ describe('ArticlePage', () => {
   });
 
   /**
-   * A link that leaves the journal opens its page in the browser the app shows over itself. A link out of the paper
-   * once did nothing at all — the screen read only a branch that named an article — and the corpus carries twelve.
+   * A link that leaves the journal is handed on as a page, for the routing to open where pages of its kind open. A link
+   * out of the paper once did nothing at all — the screen read only a branch that named an article — and the corpus
+   * carries twelve.
    */
-  it('ouvre dans le navigateur une page hors du journal', async () => {
+  it('ouvre comme une page un lien hors du journal', async () => {
     const article = await firstArticle(content, 'un lien', (each) => firstLink(each) !== null);
     const link = firstLink(article);
     if (link === null) {
       throw new Error('lien introuvable');
     }
+    const asked = jest.spyOn(content, 'findArticle');
     await open(article);
     await fireEvent.press(await screen.findByText(link.text));
     await settle();
-    expect(jest.mocked(openExternal)).toHaveBeenCalledWith(link.url);
+    expect(jest.mocked(openPage)).toHaveBeenCalledWith(link.url);
+    expect(asked).not.toHaveBeenCalled();
   });
 
   /**
-   * A link that names another article of the journal opens in the reader, not in the browser. The address carries the
-   * article's slug, the live feed carries that name, and the reader keeps the stack and its back control.
+   * A link that names another article of the journal opens in the reader, not in a browser, however old the article:
+   * no list the app has read carries it, and the site names the piece behind the page.
    */
-  it('ouvre dans le lecteur un lien vers un autre article du journal', async () => {
+  it('ouvre dans le lecteur un lien vers un autre article du journal, que nulle liste ne porte', async () => {
     const article = await firstArticle(content, 'un lien vers un article', (each) => firstLink(each) !== null);
     const link = firstLink(article);
     if (link === null) {
@@ -137,37 +142,67 @@ describe('ArticlePage', () => {
     if (other === undefined) {
       throw new Error('le journal ne sert aucun autre article');
     }
-    const slug = ARTICLE_SLUG.parse('un-autre-article-du-journal');
-    const named = ARTICLE_SUMMARY.parse({ ...other, slug });
-    jest
-      .spyOn(content, 'getArticle')
-      .mockResolvedValue(withLinkTo(article, `https://www.humanite.fr/politique/sujet/${slug}`));
-    jest.spyOn(content, 'getLiveFeed').mockResolvedValue({ items: [named], nextCursor: null });
+    const address = 'https://www.humanite.fr/politique/sujet/un-article-d-il-y-a-dix-ans';
+    jest.spyOn(content, 'getArticle').mockResolvedValue(withLinkTo(article, address));
+    const asked = jest.spyOn(content, 'findArticle').mockResolvedValue(other.id);
     await open(article);
     await fireEvent.press(await screen.findByText(link.text));
     await settle();
-    expect(jest.mocked(router.push)).toHaveBeenCalledWith(articleHref(named.id));
-    expect(jest.mocked(openExternal)).not.toHaveBeenCalled();
+    expect(asked).toHaveBeenCalledWith(address);
+    expect(jest.mocked(router.push)).toHaveBeenCalledWith(articleHref(other.id));
+    expect(jest.mocked(openPage)).not.toHaveBeenCalled();
   });
 
   /**
-   * A link to the journal that names no article the app can reach opens where it lives: the page still answers, and
-   * the reader is not left in front of a link that does nothing.
+   * A link to the journal that names no article the app can read opens where it lives — the page still answers, and
+   * the reader is not left in front of a link that does nothing — and so does one the site could not be asked about.
    */
-  it('ouvre dans le navigateur un lien du journal qui ne nomme aucun article', async () => {
+  it.each([
+    ['ne nomme aucun article', async () => Promise.resolve(null)],
+    ['ne répond pas', async () => Promise.reject(new ContentApiError('offline', 'le site n’a pas été atteint'))],
+  ])('ouvre comme une page un lien du journal dont le site %s', async (...[, answer]) => {
     const article = await firstArticle(content, 'un lien du journal', (each) => firstLink(each) !== null);
     const link = firstLink(article);
     if (link === null) {
       throw new Error('lien introuvable');
     }
-    const address = 'https://www.humanite.fr/politique/sujet/un-article-que-le-fil-ne-porte-pas';
+    const address = 'https://www.humanite.fr/politique/sujet/une-page-sans-article';
     jest.spyOn(content, 'getArticle').mockResolvedValue(withLinkTo(article, address));
-    jest.spyOn(content, 'getLiveFeed').mockResolvedValue({ items: [], nextCursor: null });
+    jest.spyOn(content, 'findArticle').mockImplementation(answer);
     await open(article);
     await fireEvent.press(await screen.findByText(link.text));
     await settle();
-    expect(jest.mocked(openExternal)).toHaveBeenCalledWith(address);
+    expect(jest.mocked(openPage)).toHaveBeenCalledWith(address);
     expect(jest.mocked(router.push)).not.toHaveBeenCalled();
+  });
+
+  /** Two touches while the site is still being asked are one wish: the article is opened once. */
+  it('n’ouvre qu’une fois un lien touché deux fois pendant que le site répond', async () => {
+    const article = await firstArticle(content, 'un lien', (each) => firstLink(each) !== null);
+    const link = firstLink(article);
+    if (link === null) {
+      throw new Error('lien introuvable');
+    }
+    const [other] = (await everyArticle(content)).filter((each) => each.id !== article.id);
+    if (other === undefined) {
+      throw new Error('le journal ne sert aucun autre article');
+    }
+    const address = 'https://www.humanite.fr/monde/sujet/un-article-touche-deux-fois';
+    jest.spyOn(content, 'getArticle').mockResolvedValue(withLinkTo(article, address));
+    let answer: (id: ArticleId | null) => void = () => undefined;
+    const asked = jest.spyOn(content, 'findArticle').mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await open(article);
+    const words = await screen.findByText(link.text);
+    await fireEvent.press(words);
+    await fireEvent.press(words);
+    answer(other.id);
+    await settle();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(router.push)).toHaveBeenCalledTimes(1);
   });
 
   /**

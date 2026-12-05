@@ -5,7 +5,7 @@ import { QueryClient } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
 import { content } from '#api';
 import { questionOf } from '../model/search';
-import { articleOfSlug, articleQuery, feedQuery, isReaderKey, searchQuery } from './queries';
+import { articleOfPage, articleOfSlug, articleQuery, feedQuery, isReaderKey, searchQuery } from './queries';
 
 describe('questionOf', () => {
   /** The blank at either end is the reader's typing, not their question, and is read off once, here. */
@@ -83,5 +83,61 @@ describe('articleOfSlug', () => {
   it('ne nomme aucun article quand ni la lecture ni le fil ne portent ce nom', async () => {
     const { cache } = await seeded();
     expect(await articleOfSlug(cache, ARTICLE_SLUG.parse('un-article-plus-ancien'))).toBeNull();
+  });
+});
+
+describe('articleOfPage', () => {
+  const SLUG = ARTICLE_SLUG.parse('elections-en-allemagne-victoire-de-la-gauche');
+  const PAGE = `https://www.humanite.fr/monde/afd/${SLUG}`;
+  const OLDER = ARTICLE_ID.parse('3712204');
+
+  const caches: QueryClient[] = [];
+  const cacheOf = (): QueryClient => {
+    const cache = new QueryClient();
+    caches.push(cache);
+    return cache;
+  };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    for (const cache of caches.splice(0)) {
+      cache.clear();
+    }
+  });
+
+  it('trouve l’article parmi ce que l’app a lu, sans rien demander au site', async () => {
+    const [first] = (await content.getFeed({})).items;
+    if (first === undefined) {
+      throw new Error('le corpus n’a servi aucun article à la une');
+    }
+    const cache = cacheOf();
+    const page: Page<ArticleSummary> = { items: [{ ...first, slug: SLUG }], nextCursor: null };
+    cache.setQueryData(feedQuery.queryKey, { pages: [page], pageParams: [''] });
+    const asked = jest.spyOn(content, 'findArticle');
+    expect(await articleOfPage(cache, PAGE)).toBe(first.id);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  /** A body points back at older pieces, which no list the app read holds: the site names them all. */
+  it('demande au site l’article d’une page que rien de lu ne porte, et ne le demande qu’une fois', async () => {
+    const cache = cacheOf();
+    const asked = jest.spyOn(content, 'findArticle').mockResolvedValue(OLDER);
+    expect(await articleOfPage(cache, PAGE)).toBe(OLDER);
+    expect(await articleOfPage(cache, PAGE)).toBe(OLDER);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked).toHaveBeenCalledWith(PAGE);
+  });
+
+  it('demande la page d’un vieux lien à l’adresse où le site la sert', async () => {
+    const asked = jest.spyOn(content, 'findArticle').mockResolvedValue(OLDER);
+    expect(await articleOfPage(cacheOf(), PAGE.replace('https://www.', 'http://'))).toBe(OLDER);
+    expect(asked).toHaveBeenCalledWith(PAGE);
+  });
+
+  it('ne demande rien pour une adresse qui n’est pas une page du journal', async () => {
+    const asked = jest.spyOn(content, 'findArticle');
+    expect(await articleOfPage(cacheOf(), 'https://example.org/un-article')).toBeNull();
+    expect(await articleOfPage(cacheOf(), 'https://www.humanite.fr/')).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
   });
 });

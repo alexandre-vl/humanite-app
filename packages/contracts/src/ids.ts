@@ -91,6 +91,21 @@ export const slugOfPage = (address: string): ArticleSlug | null => {
   return slug.success ? slug.data : null;
 };
 
+/** A page of the journal's site, over either scheme, on the site's host with or without `www`, and its path. */
+const JOURNAL_PAGE = /^https?:\/\/(?:www\.)?humanite\.fr\/(?<path>[^?#]+)/iu;
+
+/**
+ * The page of the journal's site an address names, written as the site serves it — over https, on `www`, without a
+ * query or a fragment — or `null` for an address that names none: another site, a site of the journal's other than
+ * its own (its shop, its kiosk), and the site's front, which carries every piece and is none. A body written years
+ * ago links over `http`, or to the bare host, and still names a page: the site answers it at the address it gives it
+ * now, and a phone that refuses `http` asks for that one.
+ */
+export const journalPageOf = (address: string): string | null => {
+  const path = JOURNAL_PAGE.exec(address)?.groups?.['path'];
+  return path === undefined ? null : `https://www.humanite.fr/${path}`;
+};
+
 /** A section id, its slug — `culture-et-savoir`: lowercase words joined by single hyphens. */
 export const SECTION_ID = z
   .string()
