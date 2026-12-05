@@ -1,1 +1,1 @@
-export { ArticlePage } from './ui/article-page';
+export { ArticlePage, LinkedArticlePage } from './ui/article-page';

@@ -6,6 +6,7 @@ export {
   FILED_PATTERN,
   SECTION_ID,
   SECTION_NUMBER,
+  JOURNAL_PAGE,
   journalPageOf,
   slugOfPage,
 } from './ids.ts';

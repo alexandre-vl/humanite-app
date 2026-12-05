@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
-import { ARTICLE_ID, ARTICLE_SLUG, IMAGE_KEY, journalPageOf, SECTION_ID, slugOfPage } from './ids.ts';
+import { ARTICLE_ID, ARTICLE_SLUG, IMAGE_KEY, JOURNAL_PAGE, journalPageOf, SECTION_ID, slugOfPage } from './ids.ts';
 import type { ArticleId, ArticleSlug, ImageKey, SectionId } from './ids.ts';
 
 describe('ARTICLE_ID', () => {
@@ -113,6 +113,20 @@ describe('journalPageOf', () => {
       'pas une adresse',
     ]) {
       expect(journalPageOf(address)).toBeNull();
+    }
+  });
+});
+
+describe('JOURNAL_PAGE', () => {
+  test('reads an address of the journal as the page the site serves', () => {
+    expect(JOURNAL_PAGE.parse('http://humanite.fr/politique/un-pacs?utm_source=x')).toBe(
+      'https://www.humanite.fr/politique/un-pacs',
+    );
+  });
+
+  test('refuses any address that names no page of the journal, and anything that is no address', () => {
+    for (const raw of ['https://exemple.fr/politique/un-pacs', 'https://www.humanite.fr/', undefined, ['a', 'b']]) {
+      expect(JOURNAL_PAGE.safeParse(raw).success).toBe(false);
     }
   });
 });

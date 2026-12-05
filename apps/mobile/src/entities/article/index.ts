@@ -1,4 +1,13 @@
-export { articleQuery, feedQuery, isReaderKey, searchQuery, sectionFeedQuery } from './api/queries';
+export {
+  articleQuery,
+  feedQuery,
+  idleArticleQuery,
+  isReaderKey,
+  linkedArticleQuery,
+  searchQuery,
+  sectionFeedQuery,
+} from './api/queries';
+export type { ArticleReading } from './api/queries';
 export { destinationOf, linkDestinationOf } from './model/destination';
 export { useReadSummary } from './model/known';
 export { feedOf, stateOf, usePagedFeed } from './model/paged-feed';

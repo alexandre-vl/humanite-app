@@ -1,11 +1,20 @@
-import { ARTICLE_ID, ARTICLE_SLUG } from '@huma/contracts';
+import { ARTICLE_ID, ARTICLE_SLUG, ContentApiError } from '@huma/contracts';
 import type { ArticleId, ArticleSummary, Page } from '@huma/contracts';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
 import { content } from '#api';
 import { questionOf } from '../model/search';
-import { articleOfPage, articleOfSlug, articleQuery, feedQuery, isReaderKey, searchQuery } from './queries';
+import {
+  articleOfSlug,
+  articleQuery,
+  feedQuery,
+  idleArticleQuery,
+  isReaderKey,
+  knownPieceOf,
+  linkedArticleQuery,
+  searchQuery,
+} from './queries';
 
 describe('questionOf', () => {
   /** The blank at either end is the reader's typing, not their question, and is read off once, here. */
@@ -86,16 +95,24 @@ describe('articleOfSlug', () => {
   });
 });
 
-describe('articleOfPage', () => {
+describe('the article a link names', () => {
   const SLUG = ARTICLE_SLUG.parse('elections-en-allemagne-victoire-de-la-gauche');
   const PAGE = `https://www.humanite.fr/monde/afd/${SLUG}`;
-  const OLDER = ARTICLE_ID.parse('3712204');
 
   const caches: QueryClient[] = [];
-  const cacheOf = (): QueryClient => {
-    const cache = new QueryClient();
+  const cacheOf = (retry: number | false = false): QueryClient => {
+    const cache = new QueryClient({ defaultOptions: { queries: { retry, retryDelay: 0 } } });
     caches.push(cache);
     return cache;
+  };
+
+  /** The corpus's first article on the front: one the service reads, which a page of the site will name. */
+  const firstOnTheFront = async (): Promise<ArticleSummary> => {
+    const [first] = (await content.getFeed({})).items;
+    if (first === undefined) {
+      throw new Error('le corpus n’a servi aucun article à la une');
+    }
+    return first;
   };
 
   afterEach(() => {
@@ -105,39 +122,68 @@ describe('articleOfPage', () => {
     }
   });
 
-  it('trouve l’article parmi ce que l’app a lu, sans rien demander au site', async () => {
-    const [first] = (await content.getFeed({})).items;
-    if (first === undefined) {
-      throw new Error('le corpus n’a servi aucun article à la une');
-    }
-    const cache = cacheOf();
-    const page: Page<ArticleSummary> = { items: [{ ...first, slug: SLUG }], nextCursor: null };
-    cache.setQueryData(feedQuery.queryKey, { pages: [page], pageParams: [''] });
-    const asked = jest.spyOn(content, 'findArticle');
-    expect(await articleOfPage(cache, PAGE)).toBe(first.id);
-    expect(asked).not.toHaveBeenCalled();
+  describe('knownPieceOf', () => {
+    it('trouve l’article parmi ce que l’app a lu, sans rien demander au site', async () => {
+      const first = await firstOnTheFront();
+      const cache = cacheOf();
+      const page: Page<ArticleSummary> = { items: [{ ...first, slug: SLUG }], nextCursor: null };
+      cache.setQueryData(feedQuery.queryKey, { pages: [page], pageParams: [''] });
+      const asked = jest.spyOn(content, 'findArticle');
+      expect(knownPieceOf(cache, PAGE)).toBe(first.id);
+      expect(asked).not.toHaveBeenCalled();
+    });
+
+    it('ne sait rien d’une page dont personne n’a encore parlé', () => {
+      expect(knownPieceOf(cacheOf(), PAGE)).toBeUndefined();
+    });
+
+    /** What the site said of a page before stands, the number behind a page never changing. */
+    it('se souvient de ce que le site a dit d’une page, article ou non', async () => {
+      const first = await firstOnTheFront();
+      const cache = cacheOf();
+      jest.spyOn(content, 'findArticle').mockResolvedValueOnce(first.id).mockResolvedValueOnce(null);
+      await cache.query(linkedArticleQuery(PAGE));
+      expect(knownPieceOf(cache, PAGE)).toBe(first.id);
+      const section = 'https://www.humanite.fr/monde';
+      await expect(cache.query(linkedArticleQuery(section))).rejects.toThrow(ContentApiError);
+      expect(knownPieceOf(cache, section)).toBeNull();
+    });
   });
 
-  /** A body points back at older pieces, which no list the app read holds: the site names them all. */
-  it('demande au site l’article d’une page que rien de lu ne porte, et ne le demande qu’une fois', async () => {
-    const cache = cacheOf();
-    const asked = jest.spyOn(content, 'findArticle').mockResolvedValue(OLDER);
-    expect(await articleOfPage(cache, PAGE)).toBe(OLDER);
-    expect(await articleOfPage(cache, PAGE)).toBe(OLDER);
-    expect(asked).toHaveBeenCalledTimes(1);
-    expect(asked).toHaveBeenCalledWith(PAGE);
+  describe('linkedArticleQuery', () => {
+    /** A body points back at older pieces, which no list the app read holds: the site names them all. */
+    it('lit l’article que le site nomme derrière la page, et le range aussi sous son numéro', async () => {
+      const first = await firstOnTheFront();
+      const cache = cacheOf();
+      const asked = jest.spyOn(content, 'findArticle').mockResolvedValue(first.id);
+      const article = await cache.query(linkedArticleQuery(PAGE));
+      expect(article.id).toBe(first.id);
+      expect(asked).toHaveBeenCalledWith(PAGE);
+      expect(cache.getQueryData(articleQuery(first.id).queryKey)?.id).toBe(first.id);
+    });
+
+    it('échoue comme un article introuvable pour une page qui n’en porte aucun, sans rien demander au service', async () => {
+      const read = jest.spyOn(content, 'getArticle');
+      jest.spyOn(content, 'findArticle').mockResolvedValue(null);
+      const failure = await cacheOf()
+        .query(linkedArticleQuery(PAGE))
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ContentApiError);
+      expect(failure instanceof ContentApiError ? failure.code : null).toBe('not-found');
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    /** The reading retries as any other; a step that retried inside it would multiply what the reader waits through. */
+    it('ne redemande le site qu’autant de fois que la lecture elle-même réessaie', async () => {
+      const asked = jest.spyOn(content, 'findArticle').mockRejectedValue(new ContentApiError('offline', 'hors ligne'));
+      await expect(cacheOf(1).query(linkedArticleQuery(PAGE))).rejects.toThrow(ContentApiError);
+      expect(asked).toHaveBeenCalledTimes(2);
+    });
   });
 
-  it('demande la page d’un vieux lien à l’adresse où le site la sert', async () => {
-    const asked = jest.spyOn(content, 'findArticle').mockResolvedValue(OLDER);
-    expect(await articleOfPage(cacheOf(), PAGE.replace('https://www.', 'http://'))).toBe(OLDER);
-    expect(asked).toHaveBeenCalledWith(PAGE);
-  });
-
-  it('ne demande rien pour une adresse qui n’est pas une page du journal', async () => {
-    const asked = jest.spyOn(content, 'findArticle');
-    expect(await articleOfPage(cacheOf(), 'https://example.org/un-article')).toBeNull();
-    expect(await articleOfPage(cacheOf(), 'https://www.humanite.fr/')).toBeNull();
-    expect(asked).not.toHaveBeenCalled();
+  describe('idleArticleQuery', () => {
+    it('ne demande jamais rien', () => {
+      expect(idleArticleQuery.enabled).toBe(false);
+    });
   });
 });

@@ -12,10 +12,11 @@ import { summaryAmongRead } from '../api/queries';
  * it. And the answer is a fact about the moment of opening: an article reached from a list is known, one reached from
  * a link is not, and nothing that happens afterwards makes either more or less true.
  *
- * Nothing subscribes. The cache is asked once, in the initialiser, which React runs on the first render alone.
+ * Nothing subscribes. The cache is asked once, in the initialiser, which React runs on the first render alone. A
+ * screen that opens on a link does not know which article it is reading yet, and knows nothing of it.
  */
-export const useReadSummary = (id: ArticleId): ArticleSummary | null => {
+export const useReadSummary = (id: ArticleId | null): ArticleSummary | null => {
   const cache = useQueryClient();
-  const [known] = useState(() => summaryAmongRead(cache, id));
+  const [known] = useState(() => (id === null ? null : summaryAmongRead(cache, id)));
   return known;
 };
