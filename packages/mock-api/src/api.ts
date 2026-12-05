@@ -146,6 +146,8 @@ export const contentApi: ContentApi & Required<Pick<ContentApi, 'getIssues'>> = 
   },
   getLiveFeed: async (): Promise<Page<ArticleSummary>> => Promise.resolve(whole(CHRONOLOGICAL, SERVICE_PAGES.wire)),
   getArticle: async (id: ArticleId): Promise<Article> => Promise.resolve(asAnonymous(find(id))),
+  // The corpus has no site, and its pieces no page on one: no address names them.
+  findArticle: async (): Promise<ArticleId | null> => Promise.resolve(null),
   getIssues: async (): Promise<readonly IssueSummary[]> => Promise.resolve(SHELF),
   search: async (query: SearchQuery): Promise<Page<ArticleSummary>> => {
     const needle = fold(query.text);

@@ -311,6 +311,7 @@ describe('forgettingDeadTokens', () => {
     getFeed: async () => (fails === null ? { items: [], nextCursor: null } : Promise.reject(fails)),
     getLiveFeed: async () => (fails === null ? { items: [], nextCursor: null } : Promise.reject(fails)),
     getArticle: async () => Promise.reject(fails ?? new ContentApiError('not-found', 'rien')),
+    findArticle: async () => (fails === null ? null : Promise.reject(fails)),
     search: async () => (fails === null ? { items: [], nextCursor: null } : Promise.reject(fails)),
   });
 

@@ -47,24 +47,42 @@ export const LIVE_HREF = '/live' as const;
 // names what the app itself asks for.
 
 /**
- * Hands a page outside the app to the reader, in the browser the app shows over itself when the address is a page of
- * the web, and to whatever the phone opens for anything else.
- *
- * The in-app browser is the phone's own — SFSafariViewController on iOS, a Custom Tab on Android — so the reader keeps
- * the cookies and the session their browser already has, and comes back to the app with its back control instead of
- * leaving it. A mail address or a phone number has no page for that browser to read, and goes to the phone.
+ * Hands a page outside the app to whatever the phone opens pages with.
  *
  * It sits beside the routes for the same reason they do: this module is where the app says where something leads, and
  * a page it does not hold is still somewhere it sends a reader. Whether anything answered is not reported back — the
- * reader sees the browser open or the phone take over, and a screen that has already stepped aside has nothing left
- * to say about it.
+ * reader watches their own browser open, and an app that has already left the screen has nothing left to say about it.
  */
 export function openExternal(url: string): void {
-  if (/^https?:\/\//iu.test(url)) {
-    void openBrowserAsync(url);
-  } else {
-    void openURL(url);
+  void openURL(url);
+}
+
+/** An address of the web, which a browser can show. */
+const WEB_PAGE = /^https?:\/\//iu;
+
+/** An address of the journal's own site, on any of its hosts. */
+const JOURNAL_SITE = /^https?:\/\/(?:[a-z0-9-]+\.)*humanite\.fr(?:[/:?#]|$)/iu;
+
+/**
+ * Opens a page a link inside an article points at: in the browser the app shows over itself, unless the page is the
+ * journal's own or no page of the web at all.
+ *
+ * The in-app browser — SFSafariViewController on iOS, a Custom Tab on Android — leaves the reader one control away
+ * from the article they were reading. On iOS it keeps a store of its own, apart from Safari's ("To share data between
+ * your app and Safari, use ASWebAuthenticationSession instead",
+ * https://developer.apple.com/documentation/safariservices/sfsafariviewcontroller): a subscriber signed in to the
+ * journal in Safari is a stranger there. So a page of the journal goes where the reader's own connection to it is
+ * read, as every page did before, and so does an address that is no page — a mail, a number — for the phone to take.
+ * A browser that cannot open, one already being shown, hands the page to the phone rather than drop it.
+ */
+export function openPage(url: string): void {
+  if (!WEB_PAGE.test(url) || JOURNAL_SITE.test(url)) {
+    openExternal(url);
+    return;
   }
+  void openBrowserAsync(url).catch(() => {
+    openExternal(url);
+  });
 }
 
 /**

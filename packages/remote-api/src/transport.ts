@@ -15,10 +15,15 @@ import type { Request } from './routes.ts';
  */
 export type Ports<Signal> = Deadline<Signal> &
   Readonly<{
-    /** Asks an address, and answers with the status of the reply and a way to read its body as text. */
+    /**
+     * Asks an address, and answers with the status of the reply and a way to read its body as text.
+     *
+     * A request is a `GET` unless it says `HEAD`: the one request that wants a reply's headers and not its body, a
+     * page of the journal's site asked which piece it carries, whose body is the whole page (see `site.ts`).
+     */
     fetch: (
       address: string,
-      init: Readonly<{ headers: Readonly<Record<string, string>>; signal: Signal }>,
+      init: Readonly<{ headers: Readonly<Record<string, string>>; signal: Signal; method?: 'HEAD' }>,
     ) => Promise<Reply>;
     /**
      * The token a reader's own login earned, or none while nobody has signed in.

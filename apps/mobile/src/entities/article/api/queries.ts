@@ -10,6 +10,7 @@ import type {
   SearchQuery,
   SectionId,
 } from '@huma/contracts';
+import { journalPageOf, slugOfPage } from '@huma/contracts';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { content } from '#api';
@@ -270,6 +271,36 @@ export const articleOfSlug = async (cache: QueryClient, slug: ArticleSlug): Prom
   }
   const justFiled = await content.getLiveFeed({});
   return justFiled.items.find((summary) => summary.slug === slug)?.id ?? null;
+};
+
+/** The key the site's answers about its pages are filed under, apart from the articles: none of them is a list. */
+const PAGES = 'pages';
+
+/**
+ * The article a page of the journal's site carries, from the lists the app has read or else from the site itself, or
+ * `null` for a page that carries none.
+ *
+ * It is how a link inside an article finds the piece it points at. A body points back at older pieces as often as at
+ * the news, and the newsroom's last ten that serve an alert would rarely hold them: the site holds every one, and
+ * names it behind each of its pages (`findArticle`). What the app has read is looked at first, and answers at once
+ * when it can. The site's answer is kept under the address for as long as the app runs, the number of a page never
+ * changing, so a link touched twice is asked about once.
+ */
+export const articleOfPage = async (cache: QueryClient, address: string): Promise<ArticleId | null> => {
+  const page = journalPageOf(address);
+  if (page === null) {
+    return null;
+  }
+  const slug = slugOfPage(page);
+  const known = slug === null ? undefined : summariesRead(cache).find((summary) => summary.slug === slug);
+  if (known !== undefined) {
+    return known.id;
+  }
+  return cache.query({
+    queryKey: [PAGES, page],
+    queryFn: async (): Promise<ArticleId | null> => content.findArticle(page),
+    staleTime: Infinity,
+  });
 };
 
 /**

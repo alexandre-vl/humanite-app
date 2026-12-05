@@ -296,6 +296,8 @@ export const forgettingDeadTokens = (api: ContentApi, reader: Reader): ContentAp
     getFeed: async (query) => throughExpiry(async () => api.getFeed(query)),
     getLiveFeed: async (query) => throughExpiry(async () => api.getLiveFeed(query)),
     getArticle: async (id) => throughExpiry(async () => api.getArticle(id)),
+    // The site is asked as nobody (see `site.ts`), so no answer of it says anything of a token.
+    findArticle: async (page) => api.findArticle(page),
     search: async (query) => throughExpiry(async () => api.search(query)),
   };
 };

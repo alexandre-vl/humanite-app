@@ -34,16 +34,19 @@ export type Deadline<Signal> = Readonly<{
  * The signal is handed to `work` rather than reached for: it is whatever the platform cancels a request by, and this
  * never looks inside it. Whoever loses the race is cancelled, and the timer is cancelled whoever wins, so a read that
  * came back in one second does not hold a timer for fourteen more.
+ *
+ * `within` is the deadline itself, the service's unless a request has a reader waiting on a shorter one.
  */
 export const beforeDeadline = async <Signal, Value>(
   ports: Deadline<Signal>,
   late: () => Error,
   work: (signal: Signal) => Promise<Value>,
+  within: number = DEADLINE,
 ): Promise<Value> => {
   const control = ports.abortable();
   let cancel = (): void => undefined;
   const passed = new Promise<never>((...[, reject]) => {
-    cancel = ports.after(DEADLINE, () => {
+    cancel = ports.after(within, () => {
       control.abort();
       reject(late());
     });
