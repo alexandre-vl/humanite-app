@@ -1,6 +1,7 @@
 import type { ArticleId } from '@huma/contracts';
 import { openSettings, openURL } from 'expo-linking';
 import { useLocalSearchParams } from 'expo-router';
+import { openBrowserAsync } from 'expo-web-browser';
 
 /** The parameters of a route as it hands them over: strings, one or several under a name, or none at all. */
 export type RawParams = Readonly<Record<string, string | readonly string[] | undefined>>;
@@ -46,14 +47,24 @@ export const LIVE_HREF = '/live' as const;
 // names what the app itself asks for.
 
 /**
- * Hands a page outside the app to whatever the phone opens pages with.
+ * Hands a page outside the app to the reader, in the browser the app shows over itself when the address is a page of
+ * the web, and to whatever the phone opens for anything else.
+ *
+ * The in-app browser is the phone's own — SFSafariViewController on iOS, a Custom Tab on Android — so the reader keeps
+ * the cookies and the session their browser already has, and comes back to the app with its back control instead of
+ * leaving it. A mail address or a phone number has no page for that browser to read, and goes to the phone.
  *
  * It sits beside the routes for the same reason they do: this module is where the app says where something leads, and
  * a page it does not hold is still somewhere it sends a reader. Whether anything answered is not reported back — the
- * reader watches their own browser open, and an app that has already left the screen has nothing left to say about it.
+ * reader sees the browser open or the phone take over, and a screen that has already stepped aside has nothing left
+ * to say about it.
  */
 export function openExternal(url: string): void {
-  void openURL(url);
+  if (/^https?:\/\//iu.test(url)) {
+    void openBrowserAsync(url);
+  } else {
+    void openURL(url);
+  }
 }
 
 /**

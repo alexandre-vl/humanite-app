@@ -47,6 +47,7 @@
     "expo-splash-screen": "catalog:",
     "expo-symbols": "catalog:",
     "expo-system-ui": "catalog:",
+    "expo-web-browser": "catalog:",
     "react": "catalog:",
     "react-native": "catalog:",
     "react-native-gesture-handler": "catalog:",
