@@ -1,4 +1,5 @@
-export { articleOfSlug, articleQuery, feedQuery, isReaderKey, searchQuery, sectionFeedQuery } from './api/queries';
+export { articleQuery, feedQuery, isReaderKey, searchQuery, sectionFeedQuery } from './api/queries';
+export { destinationOf } from './model/destination';
 export { useReadSummary } from './model/known';
 export { feedOf, stateOf, usePagedFeed } from './model/paged-feed';
 export { useSections } from './model/sections';
