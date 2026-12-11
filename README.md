@@ -7,6 +7,7 @@
 
 [![CI](https://github.com/alexandre-vl/humanite-app/actions/workflows/ci.yml/badge.svg)](https://github.com/alexandre-vl/humanite-app/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/alexandre-vl/humanite-app?label=release&color=f13c47)](https://github.com/alexandre-vl/humanite-app/releases/latest)
+[![TestFlight](https://img.shields.io/badge/TestFlight-rejoindre%20la%20b%C3%AAta-0D96F6?logo=apple&logoColor=white)](https://testflight.apple.com/join/uTZS495W)
 [![Licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-4c3f57)](LICENSE)
 ![Expo SDK 57](https://img.shields.io/badge/Expo-SDK%2057-000020?logo=expo&logoColor=white)
 ![React Native 0.86](https://img.shields.io/badge/React%20Native-0.86%20%C2%B7%20New%20Architecture-61DAFB?logo=react&logoColor=black)
@@ -25,7 +26,8 @@
 > Ce projet indépendant n'est ni affilié à _L'Humanité_ ni approuvé par elle
 > ([ADR-0027](docs/adr/0027-client-non-officiel-de-l-api-l-humanite.md)). Les articles, les images et la marque
 > appartiennent au journal et à leurs auteurs. Ses versions sortent en
-> [releases](https://github.com/alexandre-vl/humanite-app/releases), hors de tout store.
+> [releases](https://github.com/alexandre-vl/humanite-app/releases) et, sur iPhone, en
+> [bêta publique TestFlight](https://testflight.apple.com/join/uTZS495W), hors de tout store.
 
 _L'Humanité_ est un quotidien fondé par Jean Jaurès en 1904. Son app officielle est une coquille hybride posée sur un
 service JSON. Ce dépôt en écrit un client natif sur le même service — Expo SDK 57, React Native 0.86 en New
@@ -196,6 +198,10 @@ docs/app-actuelle/        l'app officielle 6.2.0, en 20 captures annotées
 **Sans rien construire** : la [dernière release](https://github.com/alexandre-vl/humanite-app/releases/latest) porte un
 APK Android signé et l'app pour le simulateur iOS. Elles lisent le service du journal ; un abonné peut y entrer ses
 identifiants, qui vont au journal et ne sont jamais gardés par l'app.
+
+**Sur iPhone** : installez [TestFlight](https://apps.apple.com/app/testflight/id899247664), puis ouvrez
+[le lien de la bêta](https://testflight.apple.com/join/uTZS495W) sur le téléphone. Ce que l'app envoie, et à qui :
+[PRIVACY.md](PRIVACY.md).
 
 ```bash
 pnpm install          # pnpm 11.27.1 ; Node 24.21.0, que pnpm télécharge au besoin
