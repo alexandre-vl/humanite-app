@@ -2,8 +2,8 @@
  * What must never come out of a capture and into the repository.
  *
  * A capture of the official app is recorded while someone is signed in. It therefore holds, in clear: the reader's
- * login and password, the session tokens the service answered with, the cookies it set, and the static secret the
- * official client identifies itself with. None of that describes the shape of the service, which is the only reason
+ * login and password, the tokens their login earned and the code it was exchanged for, the cookies the service set, and
+ * whatever the official client identifies itself with. None of that describes the shape of the service, which is the only reason
  * a capture is read at all — so none of it has any business in a file the repository tracks and a remote hosts.
  *
  * This is a reading and not a cleaner, on purpose. A cleaner that silently rewrote a secret would leave no trace of
@@ -51,13 +51,22 @@ const field = (names: string): string => String.raw`["']?\b(?:${names})\b["']?\s
  * The shapes a secret takes in this journal's own capture, each measured on one.
  *
  * `token` is a JSON Web Token: three parts joined by dots, the first of which is a base64 of `{"` and so always
- * begins `eyJ`. `key` covers both the static secret the official client sends to be recognised and the hash the
+ * begins `eyJ`. The token a dead one is renewed with has no shape of its own, so any is also known by what carries it:
+ * a field that names it, the `Bearer` before it, or the address the journal's login hands it back on. `key` covers both the static secret the official client sends to be recognised and the hash the
  * service hands back to identify a customer — four groups of four hex signs for the first, sixty-four for the second.
  */
 const HUNTS: readonly Hunt[] = [
   {
     code: 'secret/token',
-    pattern: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/gu,
+    pattern: new RegExp(
+      [
+        String.raw`eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`,
+        field('access_token|refresh_token|id_token|reset_token'),
+        String.raw`\bBearer\s+[\w.~+/-]{8,}`,
+        String.raw`[?&](?:access_token|refresh_token|id_token|token|code)=[\w.~%+-]{8,}`,
+      ].join('|'),
+      'gu',
+    ),
     what: 'un jeton',
   },
   {

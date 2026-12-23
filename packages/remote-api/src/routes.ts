@@ -1,103 +1,120 @@
-import { FILED_PATTERN, SERVICE_PAGES } from '@huma/contracts';
-import type { FiledId, SectionNumber } from '@huma/contracts';
+import { FILED_PATTERN } from '@huma/contracts';
+import type { FiledId, SectionId } from '@huma/contracts';
 
 /**
- * The routes of the journal's service the app reads, written once: how each request is made, and which recorded path
- * answers it. The client asks through the first; the capture sorts a recorded session through the second; so neither
- * can drift from the other, and a route the official client never asked is a route the tests have no answer for.
+ * The routes of the journal's service the app reads, written once: how each request is made, and which recorded
+ * request answers it. The client asks through the first; the capture sorts a recorded session through the second; so
+ * neither can drift from the other, and a route no recording answers is a route the tests have no answer for.
  */
 
-/** Where the service answers: its host, and the application the official client is filed under. */
-export const SERVICE = 'https://phenix2.immanens.com';
+/** Where the service answers: the host the journal moved its app to in December 2026. */
+export const SERVICE = 'https://api.humanite.fr';
 
-/** The number the journal's application is filed under at the service, which every route and every login carries. */
-export const SERVICE_APP = 300;
-
-/**
- * The secret the official client identifies application 300 with, opening the door the anonymous token unlocks.
- *
- * It is a client credential, not a private key: the same nineteen characters ship in every install of the official
- * app and go up its wire on every launch, so any subscriber recovers it from their own device's traffic — which is
- * where this copy came from. The journal keeps it obfuscated in its client rather than in the clear; carrying it here
- * is what lets this app open a subscriber's connection at all, and the day the journal rotates it, signing in stops
- * until this constant is refreshed. No subscriber's own secret is here: a reader's login and password are typed into
- * the app and never leave the phone but for the login request itself.
- */
-export const CLIENT_SECRET = 'b8a4-e8ef-19b4-307a';
-
-/** The path every route of the service lives under: the version of its interface, and the application's number. */
-export const SERVICE_ROOT = '/api/v1/app/300';
+/** The path every route of the service lives under: the version of its interface. */
+export const SERVICE_ROOT = '/v1';
 
 /** A request of the service: the path under its root, and the query it carries, in the order it is written. */
 export type Request = Readonly<{ path: string; query: readonly (readonly [string, string])[] }>;
 
-/**
- * What every request of a reader nobody signed in carries: French, and the flag that says no one did. The official
- * client sends both on every list it asks for, and `ano` exactly when it sends no token — 74 requests of 74 in its
- * capture. The app has no one signed in, so it sends both on everything.
- */
-const ANONYMOUS = [
-  ['language', 'fr'],
-  ['ano', '1'],
-] as const;
+/** A list of the wire or of a section, which one path answers: the query says which of the two is asked for. */
+const LISTED = '/wp/posts';
+
+/** The name a request says which section's list it wants under. Without it, the list is the wire. */
+const SECTION = 'section';
 
 /**
- * The routes, each as the request that asks it and the pattern of the paths that answer it.
+ * The routes, each as the request that asks it, the pattern of the paths that answer it, and, for the two lists that
+ * share a path, whether a query naming a section is this route's or the other's.
  *
- * A section's list is asked for at `/posts/`, with the slash: without it the service answers a redirect, served as
- * JSON and holding HTML, which the official client follows and a reading would have to recognise. A search puts its
- * question in the path, encoded as a component so a space or an accent travels as itself.
+ * The wire is every section's items together, the newest first; a section's own list is the same path with its slug.
+ * A link is a page of the journal's site, which the service says the article of. A recording is an article's own, under
+ * the article's path. Nothing asks for the articles of a list by their ids, or for the pieces related to one, which
+ * live under paths of their own.
  */
 export const ROUTES = {
   front: {
-    request: (): Request => ({ path: '/wordpress/home', query: ANONYMOUS }),
-    answers: /\/wordpress\/home$/u,
+    request: (): Request => ({ path: '/wp/editions/current', query: [] }),
+    answers: (path: string): boolean => path.endsWith('/wp/editions/current'),
   },
   wire: {
-    request: (): Request => ({ path: '/wordpress/homepage', query: ANONYMOUS }),
-    answers: /\/wordpress\/homepage$/u,
+    request: (page: number): Request => ({ path: LISTED, query: [['page', String(page)]] }),
+    answers: (path: string, names: ReadonlySet<string>): boolean => path.endsWith(LISTED) && !names.has(SECTION),
   },
   menu: {
-    request: (): Request => ({ path: '/wordpress/menu', query: ANONYMOUS }),
-    answers: /\/wordpress\/menu$/u,
+    request: (): Request => ({ path: '/wp/menus', query: [] }),
+    answers: (path: string): boolean => path.endsWith('/wp/menus'),
   },
   section: {
-    request: (serviceId: SectionNumber, page: number): Request => ({
-      path: `/wordpress/${String(serviceId)}/posts/`,
-      query: [['page', String(page)], ...ANONYMOUS],
+    request: (section: SectionId, page: number): Request => ({
+      path: LISTED,
+      query: [
+        ['page', String(page)],
+        [SECTION, section],
+      ],
     }),
-    answers: /\/wordpress\/\d+\/posts\/$/u,
+    answers: (path: string, names: ReadonlySet<string>): boolean => path.endsWith(LISTED) && names.has(SECTION),
   },
   article: {
-    request: (id: FiledId): Request => ({
-      path: `/wordpress/post/${id}`,
-      query: [['type', 'post'], ['output_format', 'array'], ...ANONYMOUS],
-    }),
-    answers: new RegExp(`/wordpress/post/${FILED_PATTERN}$`, 'u'),
+    request: (id: FiledId): Request => ({ path: `/wp/posts/${id}`, query: [] }),
+    answers: (path: string): boolean => new RegExp(`/wp/posts/${FILED_PATTERN}$`, 'u').test(path),
+  },
+  recording: {
+    request: (id: FiledId): Request => ({ path: `/wp/posts/${id}/audio`, query: [] }),
+    answers: (path: string): boolean => new RegExp(`/wp/posts/${FILED_PATTERN}/audio$`, 'u').test(path),
   },
   search: {
     request: (text: string, page: number): Request => ({
-      path: `/article/search/${encodeURIComponent(text)}`,
-      query: [['page', String(page)], ['per_page', String(SERVICE_PAGES.search)], ...ANONYMOUS],
+      path: '/wp/search',
+      query: [
+        ['q', text],
+        ['page', String(page)],
+      ],
     }),
-    answers: /\/article\/search\/[^/]+$/u,
+    answers: (path: string): boolean => path.endsWith('/wp/search'),
   },
-} as const satisfies Readonly<Record<string, Readonly<{ request: (...args: never[]) => Request; answers: RegExp }>>>;
+  link: {
+    request: (page: string): Request => ({ path: '/links/resolve', query: [['url', page]] }),
+    answers: (path: string): boolean => path.endsWith('/links/resolve'),
+  },
+} as const satisfies Readonly<
+  Record<
+    string,
+    Readonly<{
+      request: (...args: never[]) => Request;
+      answers: (path: string, names: ReadonlySet<string>) => boolean;
+    }>
+  >
+>;
 
 /** A route of the service the app reads. */
 export type RouteName = keyof typeof ROUTES;
 
 /** The routes, in the order the app reads them: a list and not a key lookup, so nothing is narrowed by assertion. */
-const NAMES: readonly RouteName[] = ['front', 'wire', 'menu', 'section', 'article', 'search'];
+const NAMES: readonly RouteName[] = ['front', 'wire', 'menu', 'section', 'article', 'recording', 'search', 'link'];
 
-/** The route a path of the service answers, or `undefined` for a path the app never asks. */
-export const routeOf = (path: string): RouteName | undefined => NAMES.find((name) => ROUTES[name].answers.test(path));
+/** The names a query carries, whatever their order, without the empty one a leading `?` or a doubled `&` leaves. */
+export const namesOf = (query: string): ReadonlySet<string> =>
+  new Set(
+    query
+      .replace(/^\?/u, '')
+      .split('&')
+      .filter((pair) => pair !== '')
+      .map((pair) => pair.split('=')[0] ?? ''),
+  );
 
-/** The address a request is sent to: the service, its root, the path, and the query, each part encoded. */
-export const addressOf = (request: Request): string =>
-  `${SERVICE}${SERVICE_ROOT}${request.path}?${request.query
+/** The route a path of the service answers under `query`, or `undefined` for one the app never asks. */
+export const routeOf = (path: string, query: string): RouteName | undefined => {
+  const names = namesOf(query);
+  return NAMES.find((name) => ROUTES[name].answers(path, names));
+};
+
+/** The address a request is sent to: the service, its root, the path, and the query if it has one, each part encoded. */
+export const addressOf = (request: Request): string => {
+  const query = request.query
     .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
-    .join('&')}`;
+    .join('&');
+  return `${SERVICE}${SERVICE_ROOT}${request.path}${query === '' ? '' : `?${query}`}`;
+};
 
 /**
  * What an address of the service asks, the other way round from `addressOf`: the path under the service's root, and
@@ -119,6 +136,6 @@ const partsOf = (address: string): Readonly<{ path: string; query: string }> | n
  */
 export const routeAt = (address: string): Readonly<{ route: RouteName; path: string; query: string }> | undefined => {
   const parts = partsOf(address);
-  const route = parts === null ? undefined : routeOf(parts.path);
+  const route = parts === null ? undefined : routeOf(parts.path, parts.query);
   return parts === null || route === undefined ? undefined : { route, ...parts };
 };

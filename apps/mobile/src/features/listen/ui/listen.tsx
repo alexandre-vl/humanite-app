@@ -1,7 +1,6 @@
 import type { Article, DisplayText } from '@huma/contracts';
 import { RADII, SIZES, SPACING } from '@huma/design-tokens';
 import type { ReactNode } from 'react';
-import { useMemo } from 'react';
 import { Platform } from 'react-native';
 import { Button } from '#components/button';
 import { t } from '#i18n';
@@ -20,8 +19,8 @@ import { Scroll } from '#primitives/scroll';
 import { Scrubber } from '#primitives/scrubber';
 import { Text } from '#primitives/text';
 import { ThemeScope } from '#primitives/theme';
-import type { Listening } from '../model/controller';
-import { passagesOf } from '../model/passages';
+import { isRecorded } from '../model/controller';
+import type { Listening, Silence } from '../model/controller';
 import { listening, useListening } from '../model/store';
 
 const useStyles = createStyles((theme) => ({
@@ -63,7 +62,6 @@ const useStyles = createStyles((theme) => ({
   },
   coverHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { gap: SPACING.md },
-  voice: { gap: SPACING.xs },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', gap: SPACING.sm },
   play: {
     padding: SPACING.lg,
@@ -81,7 +79,6 @@ const useStyles = createStyles((theme) => ({
     backgroundColor: theme.card,
     alignSelf: 'center',
   },
-  transcript: { gap: SPACING.md, borderLeftWidth: SIZES.stroke, borderColor: theme.primary, paddingLeft: SPACING.lg },
   notice: { gap: SPACING.md },
   // No ground of its own, in any of its three places: the strip, the capsule and the bar's glass all draw theirs.
   dock: { paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm, flexDirection: 'row', alignItems: 'center' },
@@ -105,11 +102,20 @@ const useStyles = createStyles((theme) => ({
 
 const time = (seconds: number): DisplayText =>
   t('listen.time', { minutes: Math.floor(seconds / 60), seconds: String(Math.floor(seconds % 60)).padStart(2, '0') });
+
+/** The length of a recording as an invitation gives it, to the minute: the player says it to the second. */
+const lengthOf = (seconds: number): DisplayText =>
+  t('listen.length', { minutes: Math.max(1, Math.round(seconds / 60)) });
+
+/** What the player says when nothing plays, in a word and then in a sentence. */
+const SILENCES = {
+  refused: { title: 'listen.refused', message: 'listen.refused.message' },
+  unavailable: { title: 'listen.unavailable', message: 'listen.unavailable.message' },
+} as const satisfies Readonly<Record<Silence, object>>;
+
 function statusOf(state: Listening): DisplayText {
   switch (state.stage) {
     case 'idle':
-    case 'intro':
-      return t('listen.voice');
     case 'preparing':
       return t('listen.preparing');
     case 'reconnecting':
@@ -121,9 +127,10 @@ function statusOf(state: Listening): DisplayText {
     case 'ended':
       return t('listen.ended');
     case 'failed':
-      return t('listen.retry');
+      return t(SILENCES[state.silence ?? 'unavailable'].title);
   }
 }
+
 function Control({
   icon,
   label,
@@ -155,26 +162,27 @@ function Play({ state, main = false }: Readonly<{ state: Listening; main?: boole
   );
 }
 
+/**
+ * The way into the recording the journal made of an article, with how long it lasts.
+ *
+ * It is drawn for an article that has one and whose text this reader was given; most of what the journal has printed
+ * since the summer of 2025 does, and what it printed before does not (ADR-0044).
+ */
 export function ListenArticle({ article }: Readonly<{ article: Article }>): ReactNode {
   const styles = useStyles();
   const theme = useTheme();
-  const passages = useMemo(() => {
-    try {
-      return passagesOf(article);
-    } catch {
-      return [];
-    }
-  }, [article]);
-  if (passages.length === 0 || !/^\d+$/u.test(article.id)) {
+  if (!isRecorded(article)) {
     return null;
   }
+  const length = lengthOf(article.audioSeconds);
   return (
     <Pressable
       style={styles.invitation}
       role="button"
       label={t('listen.action')}
+      status={length}
       onPress={() => {
-        listening.select(article, passages);
+        listening.select(article);
       }}
     >
       <Box style={styles.badge}>
@@ -183,7 +191,7 @@ export function ListenArticle({ article }: Readonly<{ article: Article }>): Reac
       <Box style={styles.invitationWords}>
         <Text variant="label">{t('listen.action')}</Text>
         <Text variant="caption" tone="textMuted">
-          {t('listen.voice')}
+          {length}
         </Text>
       </Box>
       <Icon name="play" announces={DECORATIVE} />
@@ -197,9 +205,7 @@ function Expanded({ state }: Readonly<{ state: Listening }>): ReactNode {
   if (article === null) {
     return null;
   }
-  const introducing = state.stage === 'intro';
   const waiting = state.stage === 'preparing' || state.stage === 'reconnecting';
-  const passage = state.passages[state.index];
   return (
     <AudioSheet
       onClose={() => {
@@ -233,112 +239,62 @@ function Expanded({ state }: Readonly<{ state: Listening }>): ReactNode {
               </Text>
             )}
           </Box>
-          <Box style={styles.voice}>
-            <Text variant="label">{t('listen.voice')}</Text>
+        </Box>
+        <Text variant="caption" tone="textSecondary" align="center" alert>
+          {statusOf(state)}
+        </Text>
+        {waiting ? <Progress busy announces={DECORATIVE} /> : null}
+        {state.silence === null ? null : (
+          <Box style={styles.notice}>
+            <Text>{t(SILENCES[state.silence].message)}</Text>
+            {state.silence === 'refused' ? null : <Button label={t('listen.retry')} onPress={listening.toggle} />}
+          </Box>
+        )}
+        <Box style={styles.timeline}>
+          <Scrubber
+            value={state.duration > 0 ? state.position / state.duration : 0}
+            label={t('listen.progress')}
+            step={0.01}
+            onChange={(fraction) => {
+              listening.seek(fraction * state.duration);
+            }}
+          />
+          <Box style={styles.between}>
             <Text variant="caption" tone="textMuted">
-              {t('listen.remote')}
+              {time(Math.min(state.position, state.duration))}
+            </Text>
+            <Text variant="caption" tone="textMuted">
+              {time(state.duration)}
             </Text>
           </Box>
         </Box>
-        {introducing ? (
-          <Box style={styles.notice}>
-            <Text variant="title" heading>
-              {t('listen.intro.title')}
-            </Text>
-            <Text>{t('listen.intro.body')}</Text>
-            <Button label={t('listen.intro.action')} onPress={listening.begin} />
-          </Box>
-        ) : (
-          <>
-            <Text variant="caption" tone="textSecondary" align="center" alert>
-              {statusOf(state)}
-            </Text>
-            {waiting ? <Progress busy announces={DECORATIVE} /> : null}
-            {state.stage === 'failed' ? (
-              <Box style={styles.notice}>
-                <Text>{t('listen.error.speech')}</Text>
-                <Button label={t('listen.retry')} onPress={listening.begin} />
-              </Box>
-            ) : null}
-            {
-              <>
-                <Box style={styles.timeline}>
-                  <Scrubber
-                    value={state.duration > 0 ? state.position / state.duration : 0}
-                    label={t('listen.progress')}
-                    step={0.01}
-                    onChange={(fraction) => {
-                      listening.seek(fraction * state.duration);
-                    }}
-                  />
-                  <Box style={styles.between}>
-                    <Text variant="caption" tone="textMuted">
-                      {time(Math.min(state.position, state.duration))}
-                    </Text>
-                    <Text variant="caption" tone="textSecondary">
-                      {t('listen.passage', { current: state.index + 1, total: state.passages.length })}
-                    </Text>
-                    <Text variant="caption" tone="textMuted">
-                      {state.complete ? time(state.duration) : t('listen.generating')}
-                    </Text>
-                  </Box>
-                </Box>
-                <Box style={styles.controls}>
-                  <Control
-                    icon="previous"
-                    label={t('listen.previous')}
-                    onPress={() => {
-                      listening.jump(state.index - 1);
-                    }}
-                  />
-                  <Control
-                    icon="backward"
-                    label={t('listen.backward')}
-                    onPress={() => {
-                      listening.seek(state.position - 15);
-                    }}
-                  />
-                  <Play state={state} main />
-                  <Control
-                    icon="forward"
-                    label={t('listen.forward')}
-                    onPress={() => {
-                      listening.seek(state.position + 15);
-                    }}
-                  />
-                  <Control
-                    icon="following"
-                    label={t('listen.next')}
-                    onPress={() => {
-                      listening.jump(state.index + 1);
-                    }}
-                  />
-                </Box>
-                <Pressable
-                  style={styles.speed}
-                  role="button"
-                  label={t('listen.changeSpeed', { speed: state.speed })}
-                  onPress={listening.speed}
-                >
-                  <Text variant="label">{t('listen.speed', { speed: String(state.speed).replace('.', ',') })}</Text>
-                </Pressable>
-                {passage === undefined ? null : (
-                  <Box style={styles.transcript}>
-                    <Text variant="kicker" tone="textMuted">
-                      {t('listen.transcript')}
-                    </Text>
-                    <Text variant="prose">{t('listen.words', { words: passage.text })}</Text>
-                  </Box>
-                )}
-              </>
-            }
-          </>
-        )}
+        <Box style={styles.controls}>
+          <Control
+            icon="backward"
+            label={t('listen.backward')}
+            onPress={() => {
+              listening.seek(state.position - 15);
+            }}
+          />
+          <Play state={state} main />
+          <Control
+            icon="forward"
+            label={t('listen.forward')}
+            onPress={() => {
+              listening.seek(state.position + 15);
+            }}
+          />
+        </Box>
+        <Pressable
+          style={styles.speed}
+          role="button"
+          label={t('listen.changeSpeed', { speed: state.speed })}
+          onPress={listening.speed}
+        >
+          <Text variant="label">{t('listen.speed', { speed: String(state.speed).replace('.', ',') })}</Text>
+        </Pressable>
         <Text variant="caption" tone="textMuted" align="center">
           {t('listen.continue')}
-        </Text>
-        <Text variant="caption" tone="textMuted" align="center">
-          {t('listen.about')}
         </Text>
       </Scroll>
     </AudioSheet>

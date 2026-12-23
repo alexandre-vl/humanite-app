@@ -1,7 +1,8 @@
 # App L'Humanité actuelle — captures annotées
 
 Référence pour la refonte React Native. 20 captures Android (1080×2412) prises le 13/09/2026
-(09:24:53 → 09:26:56, puis 10:04:35 → 10:04:49), app en version **6.2.0**.
+(09:24:53 → 09:26:56, puis 10:04:35 → 10:04:49), app en version **6.2.0**, que le journal a remplacée par une app
+refaite en décembre 2026.
 
 > **Document descriptif, non normatif.** Les mesures (couleurs, typographie, dimensions) datent du 13/09/2026 et décrivent l'app actuelle. Les décisions de la refonte vivent dans les ADR (`docs/adr/`) ; les pistes « En RN » sont des idées à valider, pas des exigences. Noms de composants, palette et typographie de référence : ceux du code (design tokens, catalogue), pas ceux de ce document.
 

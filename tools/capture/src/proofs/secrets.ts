@@ -27,7 +27,7 @@ const define = fixtureFactory<SecretCode>();
  */
 const written = (answer: UnknownRecord) => async (): Promise<readonly SecretCode[]> => {
   const root = await findWorkspaceRoot(import.meta.dirname);
-  const kept = { path: '/wordpress/home', query: '?&language=fr&ano=1', answer };
+  const kept = { path: '/wp/editions/current', query: '', answer };
   const text = await formatForPath(
     root,
     repoPath(RECORDED_PATH),
@@ -53,11 +53,18 @@ export const SECRET_FIXTURES = [
       return judgeSecrets(text).map((finding) => finding.code);
     },
   ),
+  define('secret/token', 'un jeton de session laissé dans un corps', ['secret/token'], written({ session: TOKEN })),
   define(
-    'secret/token',
-    'un jeton de session laissé dans un corps',
+    'secret/token-named',
+    'le jeton qui renouvelle la session, sans forme à lui, dans un champ qui le nomme',
     ['secret/token'],
-    written({ x_user_token: TOKEN }),
+    written({ refresh_token: 'un-jeton-invente' }),
+  ),
+  define(
+    'secret/token-carried',
+    'un jeton sans forme à lui, dans l’en-tête d’une requête et dans l’adresse où la connexion revient',
+    ['secret/token'],
+    written({ header: 'Bearer un.jeton.invente', location: 'humanite://auth/callback?code=un-code-invente' }),
   ),
   define(
     'secret/password',

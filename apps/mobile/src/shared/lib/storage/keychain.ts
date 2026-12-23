@@ -40,6 +40,11 @@ const OPTIONS = { keychainAccessible: WHEN_UNLOCKED_THIS_DEVICE_ONLY } as const;
  * file for anyone able to read it, which is exactly the reader this move exists to shut out. The empty entry a
  * sign-out under the old build left behind is forgotten the same way — it holds no secret, but leaving it would mean
  * this ran again at every launch for the life of the install.
+ *
+ * The identifier an install once attested as its device goes on the same occasion: nothing asks for it since the
+ * journal's accounts moved (ADR-0048), and what nothing reads has no reason to stay on a phone. So does the reader's
+ * agreement to send an article to the server that read it aloud, which nothing asks for since the journal records its
+ * own (ADR-0044). Neither proved anything on its own, so taking them out is enough.
  */
 const broughtForward = (): void => {
   const kept = storage.getString(STORAGE_KEYS.readerTokenWas);
@@ -49,6 +54,8 @@ const broughtForward = (): void => {
     }
     storage.forget(STORAGE_KEYS.readerTokenWas);
   }
+  storage.remove(STORAGE_KEYS.deviceIdWas);
+  storage.remove(STORAGE_KEYS.audioConsentWas);
 };
 
 /**

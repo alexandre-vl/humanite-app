@@ -22,12 +22,12 @@ test('getSections answers the registry, in the order of the bar', async () => {
 });
 
 /**
- * The front of the journal's service is one answer of thirteen, in its desk's order. The corpus has no desk, so it
- * lays its own: its thirteen newest, opened on the first of them with a picture, the rest as they came.
+ * The front of the journal's service is one answer of seventeen, in its desk's order. The corpus has no desk, so it
+ * lays its own: its seventeen newest, opened on the first of them with a picture, the rest as they came.
  */
-test('getFeed without a section is the front: the thirteen newest, opened on a picture, in one answer', async () => {
+test('getFeed without a section is the front: the seventeen newest, opened on a picture, in one answer', async () => {
   const front = await contentApi.getFeed({});
-  expect(front.items).toHaveLength(13);
+  expect(front.items).toHaveLength(17);
   expect(front.nextCursor).toBeNull();
   const [opener, ...rest] = front.items;
   expect(opener?.hero).toBeDefined();
@@ -45,12 +45,19 @@ test('getFeed with a section is that section’s own list, newest first', async 
   expect(own.nextCursor).toBeNull();
 });
 
-/** The wire of the journal's service is one answer of ten, never seen paged. */
-test('getLiveFeed is the ten newest, in one answer', async () => {
-  const wire = await contentApi.getLiveFeed({});
-  expect(wire.items).toHaveLength(10);
-  expect(wire.nextCursor).toBeNull();
-  expect(newestFirst(wire.items.map((item) => item.publishedAt))).toBe(true);
+/** The wire of the journal's service is the whole paper, twenty at a time, and the corpus's pages the same way. */
+test('getLiveFeed pages the whole paper by twenty, newest first, each item once', async () => {
+  const read = [];
+  let cursor: string | null = '';
+  while (cursor !== null) {
+    const page: Awaited<ReturnType<typeof contentApi.getLiveFeed>> = await contentApi.getLiveFeed({ cursor });
+    expect(page.items.length).toBeLessThanOrEqual(20);
+    read.push(...page.items);
+    cursor = page.nextCursor;
+  }
+  expect(new Set(read.map((item) => item.id)).size).toBe(CORPUS.length);
+  expect(read).toHaveLength(CORPUS.length);
+  expect(newestFirst(read.map((item) => item.publishedAt))).toBe(true);
 });
 
 test('getArticle serves a free article whole, and rejects an unknown id', async () => {
@@ -69,6 +76,14 @@ test('getArticle withholds the body of a reserved article, and nothing else of i
     expect(served.body).toEqual({ kind: 'withheld' });
     expect(served.title).toBe(article.title);
   }
+});
+
+/** Nobody read the corpus aloud: no piece says it was, so no screen offers to, and none is there to be asked for. */
+test('getArticle says nothing of a recording, and getRecording has none', async () => {
+  const [first] = (await contentApi.getFeed({})).items;
+  const id = first?.id ?? ARTICLE_ID.parse('pol-a1');
+  expect((await contentApi.getArticle(id)).audioSeconds).toBeUndefined();
+  await expect(contentApi.getRecording(id)).rejects.toThrow(ContentApiError);
 });
 
 test('search matches titles and standfirsts, and nothing of the body', async () => {
@@ -94,13 +109,13 @@ test('search reads French as it is typed, not as it is written', async () => {
   expect(shouted.items).toEqual(written.items);
 });
 
-/** The journal's search answers ten at a time; the mock's pages the same way, each page opening where the last ended. */
-test('search pages by ten, newest first, and its pages share nothing', async () => {
+/** The journal's search answers twenty at a time; the mock's pages the same way, each page opening where the last ended. */
+test('search pages by twenty, newest first, and its pages share nothing', async () => {
   const first = await contentApi.search({ text: QUESTION.parse('e') });
-  expect(first.items).toHaveLength(10);
+  expect(first.items).toHaveLength(20);
   expect(first.nextCursor).not.toBeNull();
   const second = await contentApi.search({ text: QUESTION.parse('e'), cursor: first.nextCursor ?? '' });
-  expect(second.items).toHaveLength(10);
+  expect(second.items).toHaveLength(20);
   const ids = new Set(first.items.map((item) => item.id));
   expect(second.items.filter((item) => ids.has(item.id))).toEqual([]);
   expect(newestFirst([...first.items, ...second.items].map((item) => item.publishedAt))).toBe(true);

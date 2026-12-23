@@ -15,7 +15,7 @@ regexTarget = "line"
 regexes = ['''^\s*key: '[a-z]{3}-[ab][0-9]+(?:-[a-z0-9]+)+',$''']
 
 [[allowlists]]
-description = "La clé publique du client officiel, portée en clair par l'app (ADR-0040) : un credential que tout abonné relève de son propre trafic, non une clé privée."
+description = "La clé publique du client de l'ancien service, que l'app portait en clair jusqu'en décembre 2026 (ADR-0040) et que l'historique garde : un credential que tout abonné relevait de son propre trafic, non une clé privée."
 paths = ['''^packages/remote-api/src/routes\.ts$''']
 regexTarget = "line"
 regexes = ['''export const CLIENT_SECRET = '[^']+';''']

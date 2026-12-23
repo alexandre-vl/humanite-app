@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { createAudioSession } from './audio';
+import { openAudio } from './audio';
 
 type NativeStatus = Readonly<{
   currentTime: number;
@@ -72,24 +72,19 @@ beforeEach(() => {
   });
 });
 
-describe('native article audio session', () => {
-  it('keeps the native player and lock-screen service across passages, then releases both on stop', async () => {
-    const session = createAudioSession();
-    const old = jest.fn();
-    const next = jest.fn();
-    const first = await session.open('first.wav', 'Article', old);
-    first.play();
-    first.close();
-    const calls = old.mock.calls.length;
-    expect(mockNative.remove).not.toHaveBeenCalled();
-    const second = await session.open('next.wav', 'Article', next);
-    second.play();
+const FILE = 'https://www.humanite.fr/wp-content/uploads/2026/12/enregistrement.mp3';
+
+describe('the native player of one recording', () => {
+  it('shows on the lock screen while it lives, and lets go of the phone when it is released', async () => {
+    const listening = new AbortController();
+    const update = jest.fn();
+    const playback = await openAudio(FILE, 'Article', update, listening.signal);
+    playback.play();
     emit(true, 1.3);
     expect(mockCreate).toHaveBeenCalledTimes(1);
-    expect(mockNative.replace).toHaveBeenNthCalledWith(2, { uri: 'next.wav' });
-    expect(mockNative.setActiveForLockScreen).toHaveBeenCalledTimes(1);
-    expect(old).toHaveBeenCalledTimes(calls);
-    expect(next).toHaveBeenLastCalledWith({
+    expect(mockNative.replace.mock.calls).toEqual([[{ uri: FILE }]]);
+    expect(mockNative.setActiveForLockScreen.mock.calls).toEqual([[true, { title: 'Article' }, expect.anything()]]);
+    expect(update).toHaveBeenLastCalledWith({
       position: 0,
       duration: 5,
       playing: true,
@@ -99,46 +94,72 @@ describe('native article audio session', () => {
       error: false,
       rate: 1.3,
     });
-    session.close();
-    session.close();
+    listening.abort();
+    expect(mockNative.pause).toHaveBeenCalledTimes(1);
     expect(mockNative.setActiveForLockScreen).toHaveBeenLastCalledWith(false);
     expect(mockNative.remove).toHaveBeenCalledTimes(1);
     expect(listeners.size).toBe(0);
+    playback.play();
+    expect(mockNative.play).toHaveBeenCalledTimes(1);
   });
-  it('settles a pending load on stop and never starts the released player', async () => {
+  it('never plays nor shows on the lock screen what is released while it loads', async () => {
     const loading = Promise.withResolvers<undefined>();
     mockNative.replace.mockImplementationOnce(() => {
       loading.resolve(undefined);
     });
-    const session = createAudioSession();
-    const opening = session.open('pending.wav', 'Article', jest.fn());
+    const listening = new AbortController();
+    const opening = openAudio(FILE, 'Article', jest.fn(), listening.signal);
     await loading.promise;
-    session.close();
-    const closed = await opening;
-    closed.play();
-    expect(mockNative.play).not.toHaveBeenCalled();
+    listening.abort();
+    await expect(opening).rejects.toThrow('Audio cancelled');
     expect(mockNative.setActiveForLockScreen).not.toHaveBeenCalledWith(true, expect.anything(), expect.anything());
     expect(mockNative.remove).toHaveBeenCalledTimes(1);
     expect(listeners.size).toBe(0);
   });
-  it('seeks exactly for a listener, to the start of the fragment for a resume, and says where it landed', async () => {
-    const session = createAudioSession();
-    const playback = await session.open('article.m3u8', 'Article', jest.fn());
-    const land = async (seconds: number): Promise<void> => {
-      mockNative.currentTime = seconds - 0.4;
-      return Promise.resolve();
-    };
-    mockNative.seekTo.mockImplementationOnce(land).mockImplementationOnce(land);
-    await expect(playback.seek(82.44, 'exact')).resolves.toBeCloseTo(82.04);
+  it('creates no player for what is released before the phone is ready to play', async () => {
+    const listening = new AbortController();
+    const opening = openAudio(FILE, 'Article', jest.fn(), listening.signal);
+    listening.abort();
+    await expect(opening).rejects.toThrow('Audio cancelled');
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+  it('lets go of a file the phone cannot play, and of one that never loads', async () => {
+    mockNative.replace.mockImplementationOnce(() => {
+      queueMicrotask(() => {
+        for (const listener of listeners) {
+          listener({ ...waiting, isLoaded: false, error: 'illisible' });
+        }
+      });
+    });
+    await expect(openAudio(FILE, 'Article', jest.fn(), new AbortController().signal)).rejects.toThrow(
+      'Native audio failed',
+    );
+    expect(mockNative.remove).toHaveBeenCalledTimes(1);
+    jest.useFakeTimers();
+    try {
+      mockNative.replace.mockImplementationOnce(() => undefined);
+      const opening = expect(openAudio(FILE, 'Article', jest.fn(), new AbortController().signal)).rejects.toThrow(
+        'Audio file load timed out',
+      );
+      await jest.advanceTimersByTimeAsync(15_000);
+      await opening;
+      expect(mockNative.remove).toHaveBeenCalledTimes(2);
+      expect(listeners.size).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it('lands on the second it is asked for', async () => {
+    const listening = new AbortController();
+    const playback = await openAudio(FILE, 'Article', jest.fn(), listening.signal);
+    await playback.seek(82.44);
     expect(mockNative.seekTo).toHaveBeenLastCalledWith(82.44, 0, 0);
-    await expect(playback.seek(30, 'fragment')).resolves.toBeCloseTo(29.6);
-    expect(mockNative.seekTo).toHaveBeenLastCalledWith(30, undefined, 0);
-    session.close();
+    listening.abort();
   });
   it('asks the native player for news after a second of silence during playback, and only then', async () => {
     const update = jest.fn();
-    const session = createAudioSession();
-    const playback = await session.open('article.m3u8', 'Article', update);
+    const listening = new AbortController();
+    await openAudio(FILE, 'Article', update, listening.signal);
     jest.useFakeTimers();
     try {
       emit(true);
@@ -152,18 +173,10 @@ describe('native article audio session', () => {
       emit(false);
       expect(jest.getTimerCount()).toBe(0);
       emit(true);
-      playback.close();
+      listening.abort();
       expect(jest.getTimerCount()).toBe(0);
     } finally {
-      session.close();
       jest.useRealTimers();
     }
-  });
-  it('cancels before audio mode is configured without creating a native player', async () => {
-    const session = createAudioSession();
-    const opening = session.open('pending.wav', 'Article', jest.fn());
-    session.close();
-    await expect(opening).rejects.toThrow('Audio session closed');
-    expect(mockCreate).not.toHaveBeenCalled();
   });
 });

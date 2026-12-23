@@ -22,7 +22,7 @@ export type LinkedHref = Readonly<{ pathname: '/link'; params: Readonly<{ addres
 
 /**
  * Where to send a reader who touched a link to a page of the journal nobody has named the piece of yet: the screen
- * that stands in for the article while the site names it (ADR-0046).
+ * that stands in for the article while the service names it (ADR-0046).
  */
 export const linkedHref = (page: string): LinkedHref => ({ pathname: '/link', params: { address: page } });
 

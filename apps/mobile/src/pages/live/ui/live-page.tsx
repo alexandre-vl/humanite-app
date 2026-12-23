@@ -1,7 +1,6 @@
 import { router, useIsFocused } from 'expo-router';
 import type { ReactNode } from 'react';
-import { useMemo } from 'react';
-import { ArticleWire, useArticleStream, useSections } from '#entities/article';
+import { ArticleWire, useArticleStream } from '#entities/article';
 import { useLastVisit } from '#features/last-visit';
 import { articleHref } from '#lib/routing';
 import { Surface } from '#primitives/surface';
@@ -10,12 +9,9 @@ import { Surface } from '#primitives/surface';
  * The En continu screen: the whole paper in the order the newsroom filed it, under the head of each day, with a mark on
  * each item that came out since the reader last looked.
  *
- * It used to read the wire's own route and nothing else, and that route is two and a half hours long: it answers ten
- * items and pages no further — asked for a second page on 25/09/2026 it served the same ten, and asked for a larger
- * one it served ten. A reader who reached the foot of this screen had reached the foot of the paper at half past ten
- * in the morning. What pages is every section's own list, thirty at a time and months deep, so the screen reads all
- * eleven of them together and merges them: 102 articles over three days on the first reading, against ten over one
- * morning.
+ * It reads the wire's own route, twenty at a time and as far back as the reader goes. That route was ten items long
+ * and paged no further until the journal opened its new service, and the screen read every section's list instead,
+ * merged into one: eleven requests before the first article, where there is now one.
  *
  * Each article stands once. The journal's own app prints the newest ten, then five under each section's name, and
  * shows the same article in both — nine of ten, counted on 25/09/2026. On a screen that claims to be a running order,
@@ -39,9 +35,7 @@ import { Surface } from '#primitives/surface';
  * ordered by time that is worth marking — and on the bead of an item new to the reader, which is another.
  */
 export function LivePage(): ReactNode {
-  const sections = useSections();
-  const ids = useMemo(() => sections.map((section) => section.id), [sections]);
-  const feed = useArticleStream(ids);
+  const feed = useArticleStream();
   const { since, lookAgain } = useLastVisit(feed.items[0]?.publishedAt ?? null, useIsFocused());
   // Pulling the wire down is looking at it afresh: what it had shown the reader is new no longer, and what the
   // reading brings is.

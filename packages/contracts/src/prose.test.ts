@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { judgeProse, readPlain, readProse } from './index.ts';
-import { readLegend } from './prose.ts';
+import type { Beside } from './prose.ts';
+import { readCredit, readLegend } from './prose.ts';
 
 /**
  * The judging answers whether the readings of this module leave a screen only prose, on a body written for the
@@ -68,7 +69,117 @@ test.each([
   expect(drawn(`voir <a href="${href}">ici</a> et là`)).toBe('voir ici et là');
 });
 
-/** The journal writes a picture's credit into its caption; a reading sets it apart and keeps the « © » with its name. */
+test('each item of a list is a line of its own, set off with a dash', () => {
+  const blocks = readProse(
+    '<p>Trois gestes :</p><ul class="wp-block-list"><li><strong>Surveiller</strong> ses comptes</li><li> </li><li>changer</li></ul>',
+  );
+  expect(blocks.map((block) => block.type)).toEqual(['paragraph', 'paragraph', 'paragraph']);
+  const [, first, last] = blocks.map((block) => (block.type === 'paragraph' ? block.spans : []));
+  expect(first).toEqual([
+    { type: 'text', text: '–\u00A0' },
+    { type: 'strong', text: 'Surveiller' },
+    { type: 'text', text: ' ses comptes' },
+  ]);
+  expect(last).toEqual([{ type: 'text', text: '–\u00A0changer' }]);
+});
+
+/** A body as the service sends one: its text, with the place of a block, and the tree that holds the block. */
+const placed = (...tree: readonly unknown[]): readonly string[] =>
+  readProse('<p>Avant.</p><figure data-lh-block="0"></figure><p>Après.</p>', { tree, notes: [] }).map((block) =>
+    block.type === 'image'
+      ? [block.picture.kind === 'journal' ? block.picture.url : '', block.caption, block.credit].join('|')
+      : `${block.type}:${block.type === 'heading' ? block.text : block.spans.map((span) => span.text).join('')}`,
+  );
+
+test.each<{ shape: string; block: unknown; reads: readonly string[] }>([
+  {
+    shape: 'a speaker of a debate, in one line',
+    block: {
+      type: 'block:debater',
+      attrs: { name: 'Samuel Hayat', function: 'Chercheur au Cevipof', image_url: null },
+    },
+    reads: ['paragraph:Samuel Hayat, Chercheur au Cevipof'],
+  },
+  {
+    shape: 'a speaker whose trade is not said',
+    block: { type: 'block:debater', attrs: { name: 'Ékoué', function: null } },
+    reads: ['paragraph:Ékoué'],
+  },
+  {
+    shape: 'a box, headed and read whole',
+    block: {
+      type: 'block:encadre',
+      attrs: { title: 'Signataires', subtitle: 'Au 23 décembre', content_html: '<p>LDH, CGT.</p>\n<p>FSU.</p>' },
+    },
+    reads: ['heading:Signataires', 'heading:Au 23 décembre', 'paragraph:LDH, CGT.', 'paragraph:FSU.'],
+  },
+  {
+    shape: 'a picture set beside some text',
+    block: {
+      type: 'block:media_text',
+      attrs: {
+        image: { url: 'https://www.humanite.fr/wp-content/uploads/2026/11/F00623.webp', legend: 'Le livre. ©Steinkis' },
+        content_html: '<p>La journaliste a suivi le procès.</p>',
+      },
+    },
+    reads: [
+      'https://www.humanite.fr/wp-content/uploads/2026/11/F00623.webp|Le livre.|©\u00A0Steinkis',
+      'paragraph:La journaliste a suivi le procès.',
+    ],
+  },
+  {
+    shape: 'a text whose picture is a film',
+    block: { type: 'block:media_text', attrs: { image: null, content_html: '<p>Un texte.</p>' } },
+    reads: ['paragraph:Un texte.'],
+  },
+  {
+    shape: 'the headline of another article, which is dropped',
+    block: { type: 'block:related_article', attrs: { title: 'Un autre article' } },
+    reads: [],
+  },
+  { shape: 'a block nobody has seen, which is dropped', block: { type: 'block:podcast', attrs: {} }, reads: [] },
+])('a block goes back where the text left its place: $shape', ({ block, reads }) => {
+  expect(placed(block)).toEqual(['paragraph:Avant.', ...reads, 'paragraph:Après.']);
+});
+
+test('a place is filled by the rank of its block, however deep in the tree, the mark of a note counting for none', () => {
+  const speaker = { type: 'block:debater', attrs: { name: 'Alix Bouffard' } };
+  const mark = { type: 'p', children: ['un texte', { type: 'block:footnote_ref', attrs: { number: 1 } }] };
+  expect(placed(mark, { type: 'div', children: [{ type: 'div', children: [speaker] }] })).toContain(
+    'paragraph:Alix Bouffard',
+  );
+});
+
+test('a place with no block in the tree is left empty', () => {
+  expect(placed()).toEqual(['paragraph:Avant.', 'paragraph:Après.']);
+});
+
+test('a note is marked where the text marks it and said after it, a figure that marks none being left alone', () => {
+  const beside: Beside = { tree: [], notes: [{ number: 1, content_html: 'Le prénom a été <em>modifié</em>' }] };
+  const blocks = readProse(
+    '<p>Lisa<sup data-lh-footnote-ref="1">1</sup> danse, en 39<sup>e</sup> position.</p>',
+    beside,
+  );
+  expect(
+    blocks.map((block) => (block.type === 'paragraph' ? block.spans.map((span) => span.text).join('') : '')),
+  ).toEqual(['Lisa\u00A0(1) danse, en 39e position.', '(1) Le prénom a été modifié']);
+});
+
+/** The line the service sends for a credit alone, which the desk opens in more hands than one. */
+test.each([
+  { html: '© Julien Laboe/MAXPPP', credit: '©\u00A0Julien Laboe/MAXPPP' },
+  { html: ' © Raphaël Lafargue/ABACA', credit: '©\u00A0Raphaël Lafargue/ABACA' },
+  { html: '©©IMAGO', credit: '©\u00A0IMAGO' },
+  { html: '© © ESA&nbsp;', credit: '©\u00A0ESA' },
+  { html: '@ Livia Saavedra', credit: '©\u00A0Livia Saavedra' },
+  { html: 'istock', credit: '©\u00A0istock' },
+  { html: '©', credit: '' },
+  { html: '', credit: '' },
+])('a credit is set behind one mark, however it was written: « $html »', ({ html, credit }) => {
+  expect(readCredit(html)).toBe(credit);
+});
+
+/** The journal still writes a picture's credit into its caption now and then; a reading sets it apart. */
 test.each([
   {
     shape: 'a credit glued to the last sentence',
@@ -96,6 +207,7 @@ test.each([
   },
   { shape: 'a caption with no credit', html: 'Une photo sans crédit.', caption: 'Une photo sans crédit.', credit: '' },
   { shape: 'a mark that credits no one', html: 'Un tableau ©', caption: 'Un tableau', credit: '' },
+  { shape: 'a mark written twice', html: 'La station. © © ESA', caption: 'La station.', credit: '©\u00A0ESA' },
 ])('a caption is read apart from its credit: $shape', ({ html, caption, credit }) => {
   expect(readLegend(html)).toEqual({ caption, credit });
 });

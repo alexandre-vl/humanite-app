@@ -132,10 +132,10 @@ describe('ArticlePage', () => {
 
   /**
    * A link that names a page of the journal nobody has spoken for yet opens the screen that stands in for its article
-   * at the touch, before the site has been asked anything: the reader is never left in front of a link that seems to
-   * do nothing while the site answers.
+   * at the touch, before the service has been asked anything: the reader is never left in front of a link that
+   * seems to do nothing while the service answers.
    */
-  it('ouvre au toucher l’écran de l’article d’un lien du journal, avant toute réponse du site', async () => {
+  it('ouvre au toucher l’écran de l’article d’un lien du journal, avant toute réponse du service', async () => {
     const article = await firstArticle(content, 'un lien vers un article', (each) => firstLink(each) !== null);
     const link = firstLink(article);
     if (link === null) {
@@ -216,7 +216,7 @@ describe('LinkedArticlePage', () => {
     await renderWithCache(<LinkedArticlePage />);
   };
 
-  /** The article the site will name behind the page, read by the service like any other. */
+  /** The article the service will name behind the page, and read like any other. */
   const named = async (): Promise<Article> =>
     firstArticle(content, 'un article ouvert', (each) => each.format === 'article' && each.body.kind === 'open');
 
@@ -235,7 +235,7 @@ describe('LinkedArticlePage', () => {
     };
   };
 
-  it('tient la place de l’article pendant que le site répond, puis le lit au même endroit', async () => {
+  it('tient la place de l’article pendant que le service répond, puis le lit au même endroit', async () => {
     const article = await named();
     const site = heldAnswer();
     await openLink();
@@ -268,12 +268,12 @@ describe('LinkedArticlePage', () => {
     expect(jest.mocked(router.replace)).toHaveBeenCalledWith('/');
   });
 
-  /** Sent out offline, the reader would land on a browser that cannot reach the site either. */
-  it('dit à sa place que le site ne répond pas, avec un nouvel essai, sans quitter l’app', async () => {
+  /** Sent out offline, the reader would land on a browser that cannot reach the site any more than the app can. */
+  it('dit à sa place que le service ne répond pas, avec un nouvel essai, sans quitter l’app', async () => {
     const article = await named();
     const asked = jest
       .spyOn(content, 'findArticle')
-      .mockRejectedValueOnce(new ContentApiError('offline', 'le site n’a pas été atteint'))
+      .mockRejectedValueOnce(new ContentApiError('offline', 'le service n’a pas été atteint'))
       .mockResolvedValue(article.id);
     await openLink();
     await settle();

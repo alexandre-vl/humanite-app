@@ -70,6 +70,20 @@ describe('keychain', () => {
     expect(storage.getString(STORAGE_KEYS.readerTokenWas)).toBeUndefined();
   });
 
+  /** Nothing asks for it any more, and an identifier nothing reads has no reason to stay on a phone. */
+  it('efface l’identifiant d’appareil qu’une build d’avant avait frappé', () => {
+    storage.set(STORAGE_KEYS.deviceIdWas, '00000000-0000-4000-8000-000000000000');
+    keychain.getItem(KEYCHAIN_KEYS.readerToken);
+    expect(storage.getString(STORAGE_KEYS.deviceIdWas)).toBeUndefined();
+  });
+
+  /** The agreement was to a server the app no longer speaks to, so there is nothing left to have agreed to. */
+  it('efface l’accord donné à la lecture d’avant les enregistrements du journal', () => {
+    storage.set(STORAGE_KEYS.audioConsentWas, 'yes');
+    keychain.getItem(KEYCHAIN_KEYS.readerToken);
+    expect(storage.getString(STORAGE_KEYS.audioConsentWas)).toBeUndefined();
+  });
+
   /**
    * The case that put this here. A keystore entry is sealed by a key the phone's hardware holds, and that key does
    * not always outlive the phone's settings — changing the screen lock invalidates it, as can a system upgrade or a

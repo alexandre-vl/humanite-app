@@ -14,8 +14,6 @@ import { ContentApiError, slugOfPage } from '@huma/contracts';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { content } from '#api';
-import type { Reach, StreamPage, StreamStep } from '../model/reach';
-import { nextStepOf, oldestOf } from '../model/reach';
 
 /** The root every article key starts with: one entity, one namespace in the cache the app persists. */
 const ARTICLES = 'articles';
@@ -38,24 +36,6 @@ const LINKED = 'linked';
 /** Where the reading that is never asked for is filed: no article, no page, nothing. */
 const IDLE = 'idle';
 
-/**
- * The branch the whole paper in the order it was filed is put under: every section read down to the same day, merged.
- *
- * Apart from `section` and not under it because it holds something none of those holds — a run over all of them at
- * once, with a floor saying how far down that run may be trusted.
- */
-const STREAM = 'stream';
-
-/**
- * The shape of the steps that run is read in, named in its key.
- *
- * A step carried one floor and one cursor for all eleven sections until 25/09/2026, and a phone that ran that build
- * holds steps of that shape in the cache it wrote to disk, which the contracts' hash does not see change: nothing in
- * the contracts did. Filed under a key that names the new shape, they are never read as steps of this one, and go
- * when the cache lets them.
- */
-const STEPS = 'par-rubrique';
-
 /** The root the menu of sections is filed under: one namespace in the cache the app persists. */
 const SECTIONS = 'sections';
 
@@ -76,7 +56,7 @@ const at = (cursor: string): PageQuery => (cursor === FIRST ? {} : { cursor });
 const KEYS = {
   feed: (): readonly string[] => [ARTICLES, 'feed'],
   section: (section: SectionId): readonly string[] => [ARTICLES, 'section', section],
-  stream: (sections: readonly SectionId[]): readonly string[] => [ARTICLES, STREAM, STEPS, sections.join(' ')],
+  wire: (): readonly string[] => [ARTICLES, 'wire'],
   search: (text: string): readonly string[] => [ARTICLES, SEARCH, text],
   one: (id: ArticleId): readonly string[] => [ARTICLES, ONE, id],
   linked: (page: string): readonly string[] => [ARTICLES, ONE, LINKED, page],
@@ -85,7 +65,7 @@ const KEYS = {
 
 /**
  * A feed read page by page: the key it is filed under, the reading that turns a cursor into a page, and whether it is
- * to be read at all. Where the pages come from is nearly all that separates the four below, so it is nearly all they
+ * to be read at all. Where the pages come from is nearly all that separates the feeds below, so it is nearly all they
  * state.
  */
 const paged = (
@@ -103,7 +83,7 @@ const paged = (
 
 /**
  * The options of a paged feed of articles: a screen composes them, it never writes them. The type is read off the
- * factory rather than off one of the four feeds, so naming it never ties every reader to what that one feed happens
+ * factory rather than off one of the feeds, so naming it never ties every reader to what that one feed happens
  * to do today.
  */
 export type PagedFeed = ReturnType<typeof paged>;
@@ -129,71 +109,22 @@ export const sectionFeedQuery = (section: SectionId): PagedFeed =>
  * next morning, while the client finds a section's list through the menu it has read itself since the app started: a
  * section dropped from one and kept in the other opened on a failure that said it was not there.
  *
- * It is filed beside the articles rather than under the front screen that first asked for it. Two screens read the
- * menu now — the front turns a page per section, the wire prints a block per section — and a reading a page owns is
- * a reading no other page may ask for.
+ * It is filed beside the articles rather than under the front screen that asks for it: a reading a page owns is a
+ * reading no other page may ask for, and the menu belongs to the paper.
  */
 export const sectionsQuery = queryOptions({
   queryKey: [SECTIONS],
   queryFn: async () => content.getSections(),
 });
 
-/** A page holding nothing, and nothing after it: what a reading that was not asked for answers with. */
-const NOTHING: Page<ArticleSummary> = { items: [], nextCursor: null };
-
-/** The options of one run over the whole paper: the type is read off the factory, where the library writes it. */
-export type ArticleStream = ReturnType<typeof stream>;
-
-/** The first step: every section from its first page, and the wire's own route with them. */
-const firstStep = (sections: readonly SectionId[]): StreamStep => ({
-  wire: true,
-  reads: sections.map((section) => ({ section, cursor: FIRST })),
-});
-
 /**
- * The whole paper, step by step across its sections: what the En continu screen reads below its last hours.
+ * The whole paper in the order the newsroom filed it, by pages: what the En continu screen reads, and what the front
+ * counts the reader's news in.
  *
- * The wire's own route answers ten items and pages no further — asked for a second page on 25/09/2026 it served the
- * same ten — so a screen that read only it held two hours and a half of one morning. Every section's list does page,
- * thirty at a time, and eleven of them read together are the paper. One step of eleven readings brought back 308
- * articles and could vouch for 102 of them over three days.
- *
- * Each section keeps a cursor of its own after that first step, and the next step reads only the sections that
- * stand above the day it completes (`nextStepOf`). The floor means the same thing whatever depth each section was
- * read to — the newest of the oldest items of those with a page left — so nothing is gained by reading them all to
- * the same depth, and the rarely-run ones cost the most: their deeper pages are the ones the service has to build.
- *
- * `read` is everything a step brought back, section by section and unsorted: the merge is the model's, because it
- * has every step and a step has one.
+ * It took a page of every section's list, read together and merged, until the journal opened its new service: the
+ * route the wire had was ten items long and paged no further. The new one serves the paper whole, twenty at a time.
  */
-const stream = (sections: readonly SectionId[]) =>
-  infiniteQueryOptions({
-    queryKey: KEYS.stream(sections),
-    queryFn: async ({ pageParam }): Promise<StreamPage> => {
-      // The wire's own route goes with the first step and with no other: it answers the newsroom's last few whatever
-      // section filed them, it pages no further, and one of its ten was in no section's first page on 25/09/2026.
-      // Read here, nothing just filed can fall through the sections' own lists. It constrains no floor — everything
-      // on it is of today, which is above any floor eleven sections can set.
-      const [justFiled, ...pages] = await Promise.all([
-        pageParam.wire ? content.getLiveFeed({}) : Promise.resolve(NOTHING),
-        ...pageParam.reads.map(async ({ section, cursor }) => content.getFeed({ ...at(cursor), section })),
-      ]);
-      return {
-        read: [...justFiled.items, ...pages.flatMap((page) => [...page.items])],
-        reached: pageParam.reads.map(({ section }, index): Reach => {
-          const page = pages[index] ?? NOTHING;
-          return { section, next: page.nextCursor, oldest: oldestOf(page.items) };
-        }),
-      };
-    },
-    initialPageParam: firstStep(sections),
-    getNextPageParam: (last, steps) => nextStepOf(steps),
-    // A menu that has not answered names no section, and eleven readings of nothing are still eleven readings.
-    enabled: sections.length > 0,
-  });
-
-/** The run itself, as a screen composes it. */
-export const streamQuery = (sections: readonly SectionId[]): ArticleStream => stream(sections);
+export const wireQuery = paged(KEYS.wire(), async (query) => content.getLiveFeed(query));
 
 /**
  * The articles a reader's question reaches, in the order the source ranks them, by pages. The content is asked only
@@ -202,7 +133,7 @@ export const streamQuery = (sections: readonly SectionId[]): ArticleStream => st
  */
 export const searchQuery = (question: Question | null): PagedFeed =>
   question === null
-    ? paged(KEYS.search(''), async () => Promise.resolve(NOTHING), false)
+    ? paged(KEYS.search(''), async () => Promise.resolve({ items: [], nextCursor: null }), false)
     : paged(
         KEYS.search(question),
         async (query) => {
@@ -237,18 +168,13 @@ export const articleQuery = (id: ArticleId): ArticleReading => one(id);
  * rather than flattened past: the predicate is the one place that says so, and the type that follows it would be a
  * lie for that branch.
  */
-const summariesRead = (cache: QueryClient): readonly ArticleSummary[] => [
-  ...cache
+const summariesRead = (cache: QueryClient): readonly ArticleSummary[] =>
+  cache
     .getQueriesData<InfiniteData<Page<ArticleSummary>>>({
       queryKey: [ARTICLES],
-      predicate: ({ queryKey }) => queryKey[1] !== ONE && queryKey[1] !== STREAM,
+      predicate: ({ queryKey }) => queryKey[1] !== ONE,
     })
-    .flatMap(([, read]) => read?.pages.flatMap((page) => [...page.items]) ?? []),
-  // The merged run of the whole paper, whose pages carry a floor beside their items and are therefore shaped apart.
-  ...cache
-    .getQueriesData<InfiniteData<StreamPage>>({ queryKey: [ARTICLES, STREAM] })
-    .flatMap(([, read]) => read?.pages.flatMap((page) => [...page.read]) ?? []),
-];
+    .flatMap(([, read]) => read?.pages.flatMap((page) => [...page.items]) ?? []);
 
 /**
  * What the app already knows of one article, from the lists it has read, or nothing when it knows none of it.
@@ -271,7 +197,7 @@ export const summaryAmongRead = (cache: QueryClient, id: ArticleId): ArticleSumm
  * It is how an alert of the journal finds its article (ADR-0043). An alert points at the article's page, and the page
  * names it by a slug that none of the service's routes takes; every item the service lists carries it, so the article
  * is the item that carries this one. What the app has read is looked at first, and it answers at once when it can.
- * An alert is news, and news is what the wire lists: its own route answers the newsroom's last ten, whatever section
+ * An alert is news, and news is what the wire lists: its first page holds the newsroom's last twenty, whatever section
  * filed them, and is asked when nothing read yet carries the slug. Nothing is asked further back than that — an
  * alert about an older article opens its page, where it lives.
  */
@@ -284,11 +210,11 @@ export const articleOfSlug = async (cache: QueryClient, slug: ArticleSlug): Prom
   return justFiled.items.find((summary) => summary.slug === slug)?.id ?? null;
 };
 
-/** The key the site's answers about its pages are filed under, apart from the articles: none of them is a list. */
+/** The key what the service says of the site's pages is filed under, apart from the articles: none of it is a list. */
 const PAGES = 'pages';
 
 /**
- * The number of the piece a page of the journal's site carries, asked of the site (`findArticle`), or `null` for a
+ * The number of the piece a page of the journal's site carries, asked of the service (`findArticle`), or `null` for a
  * page that carries none. It is kept under the page for as long as the cache lasts, on disk included, since the number
  * of a page never changes: a link touched again, even after the app was closed, is not asked about twice.
  */
@@ -301,12 +227,12 @@ const pieceOf = (page: string) =>
 
 /**
  * What the app already knows of the article a page of the journal carries, without asking anyone: its id, from a list
- * it has read or from what the site said of the page before, `null` when the site said it carries none, and
+ * it has read or from what the service said of the page before, `null` when it said the page carries none, and
  * `undefined` when nobody has said either yet.
  *
  * It answers at once, so the screen a link is touched on can decide where it goes before the finger has left the
  * glass: an article the app knows of is opened as a card opens it, and only a page nobody has spoken for yet is left
- * for the site to name (`linkedArticleQuery`).
+ * for the service to name (`linkedArticleQuery`).
  */
 export const knownPieceOf = (cache: QueryClient, page: string): ArticleId | null | undefined => {
   const slug = slugOfPage(page);
@@ -317,15 +243,15 @@ export const knownPieceOf = (cache: QueryClient, page: string): ArticleId | null
 /**
  * The reading of the article a link inside another one points at, by the page it names (ADR-0046).
  *
- * A body points back at older pieces as often as at the news, and no route of the service takes the address of one:
- * the site names the piece behind each of its pages, and the service then reads it by that number. Both are one
- * reading, so the screen that opened on the link stands in for the article from the touch until the article is there,
- * and says, in the reading's own words, why when it cannot be. A page the site names no piece behind fails as an
- * article the service does not have, `not-found`: either way it is not one the app can read, and it lives on the site.
+ * A body points back at older pieces as often as at the news, and an article is read by its number alone: the service
+ * names the piece behind a page of the site, then reads it by that number. Both are one reading, so the screen that
+ * opened on the link stands in for the article from the touch until the article is there, and says, in the reading's
+ * own words, why when it cannot be. A page it names no piece behind fails as an article it does not have,
+ * `not-found`: either way it is not one the app can read, and it lives on the site.
  *
  * The two steps are asked without retrying, each on its own: this reading retries as every other one does, and a step
  * that retried inside it would multiply the attempts the reader waits through. Each answer lands under its own key —
- * the site's under the page, the article under its id — so what one link found serves the next.
+ * the number under the page, the article under its id — so what one link found serves the next.
  */
 export const linkedArticleQuery = (page: string): ArticleReading =>
   queryOptions({

@@ -6,7 +6,7 @@ import { content } from '#api';
 import { useVisits } from '#features/last-visit';
 import { t } from '#i18n';
 import { formatDayHead } from '#lib/format';
-import { pullDown, renderWithCache, settle } from '#lib/testing';
+import { everyArticle, pullDown, renderWithCache, settle } from '#lib/testing';
 import { LivePage } from './live-page';
 
 /** Whether the navigator shows the screen: En continu is the tab in front unless a test puts another there. */
@@ -19,20 +19,13 @@ const renderPage = async (): Promise<void> => {
   await settle();
 };
 
-/** The first page of every section, merged and newest first — what the screen reads when nothing is filtered out. */
-const merged = async (): Promise<readonly ArticleSummary[]> => {
-  const sections = await content.getSections();
-  const pages = await Promise.all(sections.map(async (section) => content.getFeed({ section: section.id })));
-  const seen = new Map<string, ArticleSummary>();
-  for (const item of pages.flatMap((page) => page.items)) {
-    seen.set(item.id, item);
-  }
-  return [...seen.values()].sort((left, right) => right.publishedAt.localeCompare(left.publishedAt));
-};
+/** Every article of the paper, newest first: the order the screen claims to be in, read from every other list. */
+const inOrder = async (): Promise<readonly ArticleSummary[]> =>
+  [...(await everyArticle(content))].sort((left, right) => right.publishedAt.localeCompare(left.publishedAt));
 
 /** The newest article of the whole paper, which the screen opens on whatever section filed it. */
 const newest = async (): Promise<ArticleSummary> => {
-  const [first] = await merged();
+  const [first] = await inOrder();
   if (first === undefined) {
     throw new Error('le contenu ne sert aucun article : le test ne vérifierait rien');
   }
@@ -55,10 +48,6 @@ afterEach(() => {
 });
 
 describe('LivePage', () => {
-  /**
-   * The screen used to read the wire's own route and nothing else, which answers ten items and pages no further: two
-   * and a half hours of one morning, measured on 25/09/2026. It reads every section together now and merges them.
-   */
   it('ouvre sur l’article le plus récent du journal, toutes rubriques confondues', async () => {
     const first = await newest();
     await renderPage();
@@ -85,7 +74,7 @@ describe('LivePage', () => {
 
   /** The one claim this screen makes: nothing stands above something filed after it. */
   it('range les articles du plus récent au plus ancien, quelle que soit leur rubrique', async () => {
-    const order = await merged();
+    const order = await inOrder();
     await renderPage();
     await screen.findByText(order[0]?.title ?? '');
     const drawn = order.filter((item) => screen.queryAllByText(item.title).length > 0);
@@ -97,9 +86,9 @@ describe('LivePage', () => {
     );
   });
 
-  /** An article is filed under one section, and the screen reads eleven lists: it may not print it eleven times. */
+  /** An article printed twice on a running order is an article filed at two different times. */
   it('ne montre jamais deux fois le même article', async () => {
-    const order = await merged();
+    const order = await inOrder();
     await renderPage();
     await screen.findByText(order[0]?.title ?? '');
     for (const item of order.slice(0, 6)) {
@@ -127,7 +116,7 @@ describe('LivePage', () => {
    * under them or of the whole run (25/09/2026).
    */
   it('dit nouveau chaque article paru depuis le dernier regard, et nul autre', async () => {
-    const order = await merged();
+    const order = await inOrder();
     const [first, second, third] = order;
     if (first === undefined || second === undefined || third === undefined || second.publishedAt <= third.publishedAt) {
       throw new Error('le contenu ne sert pas trois articles d’heures distinctes : le test ne vérifierait rien');
@@ -139,7 +128,7 @@ describe('LivePage', () => {
   });
 
   it('ne dit rien de nouveau à la première visite', async () => {
-    const order = await merged();
+    const order = await inOrder();
     await renderPage();
     await screen.findByText(order[0]?.title ?? '');
     expect(freshTitles(order)).toEqual([]);
@@ -147,7 +136,7 @@ describe('LivePage', () => {
 
   /** The mark stayed after the reader pulled the wire down, on 25/09/2026: pulling is looking afresh. */
   it('ne dit plus nouveau ce qu’il montrait une fois le fil tiré pour le relire', async () => {
-    const order = await merged();
+    const order = await inOrder();
     const [first, , third] = order;
     if (first === undefined || third === undefined) {
       throw new Error('le contenu sert moins de trois articles : le test ne vérifierait rien');
@@ -179,7 +168,7 @@ describe('LivePage', () => {
 
   /** What the reader is told of a paper that did not come is its cause, read off the failure the door raised. */
   it('dit pourquoi le journal n’est pas venu, et offre un nouvel essai qui peut aboutir', async () => {
-    jest.spyOn(content, 'getFeed').mockRejectedValue(new ContentApiError('offline', 'hors ligne'));
+    jest.spyOn(content, 'getLiveFeed').mockRejectedValue(new ContentApiError('offline', 'hors ligne'));
     await renderPage();
     expect(await screen.findByText('Pas de connexion')).toBeTruthy();
     expect(screen.getByText(t('action.retry'))).toBeTruthy();

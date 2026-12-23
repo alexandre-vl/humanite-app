@@ -974,18 +974,22 @@ export const BINDINGS = {
         'prose/markup-left',
         'prose/entity-left',
         'prose/aside-kept',
-        'prose/donation-kept',
         'prose/break-glued',
         'prose/break-glued-body',
         'prose/edges-loose',
         'prose/speaker-split',
         'prose/figure-lost',
+        'prose/box-lost',
+        'prose/list-lost',
+        'prose/note-lost',
         'prose/nothing-read',
         'prose/nothing-read-plain',
       ],
       R3: [
         'secret/recorded-clean',
         'secret/token',
+        'secret/token-named',
+        'secret/token-carried',
         'secret/password',
         'secret/address',
         'secret/cookie',
@@ -1063,13 +1067,18 @@ export const BINDINGS = {
         'transport/connection-held',
       ],
       R3: ['transport/cause-misnamed', 'transport/cause-misnamed-article'],
-      R4: ['transport/impersonates', 'transport/impersonates-article', 'transport/invents-token'],
+      R4: [
+        'transport/impersonates',
+        'transport/impersonates-article',
+        'transport/claims-right',
+        'transport/invents-token',
+      ],
       R5: ['transport/address-unknown'],
       R6: {
         convention:
           'La source se nomme dans apps/mobile/src/shared/config/source.ts : sans EXPO_PUBLIC_CONTENT_SOURCE la build lit le mock, un mot que la liste ne tient pas arrête l’app à sa première ligne, et la mise en place des tests nomme le mock quoi que le shell ait exporté. Metro lit la même variable pour résoudre les variantes de service (ADR-0029), et la porte du contenu arrête une build dont le module lié nomme une autre source que la variable.',
       },
-      R7: ['transport/reader-unnamed', 'transport/ano-kept'],
+      R7: ['transport/reader-unnamed'],
       R8: ['transport/expiry-misread'],
       R9: {
         convention:
@@ -1256,42 +1265,39 @@ export const BINDINGS = {
   'ADR-0040': {
     scope: {
       // The reading that honours the right, and the bench where the delivered read client is judged, as under 0032;
-      // and the connection this ADR reshapes — the client credential written in the open, the device the app mints
-      // for itself, and the reader that carries a subscriber's token no further than the keystore.
+      // and the connection this ADR shaped, which ADR-0048 moves to the journal's accounts at Qiota — with the reader
+      // that carries a subscriber's token no further than the keystore.
       paths: [
         'packages/contracts/src/intake.ts',
-        'packages/contracts/src/session.ts',
         'packages/remote-api/src/session.ts',
         'packages/remote-api/src/routes.ts',
-        'packages/remote-api/src/device.ts',
-        'packages/remote-api/src/aes.ts',
         'apps/mobile/src/shared/api/reader.ts',
         'tools/guardrails/src/proofs/right.ts',
         'tools/guardrails/src/proofs/transport.ts',
       ],
     },
     rules: {
-      R1: ['right/reader', 'right/withheld-opened', 'right/granted-withheld'],
+      R1: ['right/reader', 'right/withheld-opened', 'right/granted-withheld', 'right/opening-for-whole'],
       R2: ['transport/borrows-key'],
       R3: {
         convention:
-          'L’app PEUT demander à l’abonné les identifiants de son abonnement et les porter à POST /user/login pour obtenir un jeton d’usager ; le client de lecture livré (packages/remote-api/src/api.ts) ne porte aucun secret, que la fixture transport/borrows-key tient.',
+          'L’app demande à l’abonné les identifiants de son compte et les porte à la connexion du journal pour en obtenir un jeton. POST /user/login appartenait au service que le journal a quitté : packages/remote-api/src/session.ts les porte désormais au compte du journal chez Qiota (ADR-0048, proposé), et session.test.ts relit que rien d’autre ne les reçoit. Le client de lecture livré (packages/remote-api/src/api.ts) ne porte aucun secret, ce que la fixture transport/borrows-key tient.',
       },
       R4: {
         convention:
-          'packages/remote-api/src/routes.ts porte CLIENT_SECRET, la clé publique du client, et device.ts frappe l’attestation jdly d’un UUID (AES-128-CBC, aes.ts) ; apps/mobile/src/shared/api/reader.ts garde cet UUID et n’offre la connexion qu’aux builds du service. device.test.ts, aes.test.ts et reader.test.ts les tiennent.',
+          'Sans objet depuis que le journal a changé de service : sa connexion ne demande plus ni la clé publique du client ni une attestation d’appareil, et l’app ne porte plus ni l’une ni l’autre (ADR-0048, proposé, remplace cette règle). apps/mobile/src/shared/lib/storage/keychain.ts efface l’identifiant d’appareil qu’une build d’avant avait gardé, et keychain.test.ts le relit.',
       },
       R5: {
         convention:
-          'Aucun fichier suivi ne porte l’identifiant, le mot de passe ou le jeton d’usager d’un abonné : reader.ts ne confie le jeton qu’au trousseau (ADR-0034), une lecture de tools/capture/src/secrets.ts arrête toute capture qui en écrirait un, et le client de lecture n’en porte aucun.',
+          'Aucun fichier suivi ne porte l’identifiant, le mot de passe ou le jeton d’usager d’un abonné : reader.ts ne confie le jeton et les identifiants qu’au trousseau (ADR-0034, ADR-0042), une lecture de tools/capture/src/secrets.ts arrête toute capture qui en écrirait un, et le client de lecture n’en porte aucun.',
       },
     },
   },
   'ADR-0041': {
     scope: {
-      // Where a reply's headers are read and the successor token passed on — the transport, its bench and its judging
-      // — and where the app decides whether that successor replaces the one it holds: the reader, the door that hands
-      // it the platform's network, and the cache that follows a change of reader but not a renewal.
+      // Where a reply is read — the transport, its bench and its judging — and where the app decides which token
+      // replaces the one it holds: the reader, the door that hands it the platform's network, and the cache that
+      // follows a change of reader but not a connection reopened.
       paths: [
         'packages/remote-api/src/transport.ts',
         'packages/remote-api/src/judge.ts',
@@ -1303,19 +1309,22 @@ export const BINDINGS = {
       ],
     },
     rules: {
-      R1: ['transport/renewal-dropped'],
-      R2: ['transport/renewal-unearned'],
+      R1: {
+        convention:
+          'Sans objet depuis que le journal a changé de service : aucune des 133 réponses de api.humanite.fr que porte la capture du 23/12/2026 ne rend de jeton neuf, et le transport n’en cherche plus (ADR-0047, proposé, remplace cette règle). Un jeton mort se rouvre depuis les identifiants gardés (ADR-0042).',
+      },
+      R2: ['transport/invents-token'],
       R3: {
         convention:
-          'Reader.renew écrit le jeton sans appeler aucun observateur, là où signIn et signOut passent par hold qui les appelle : apps/mobile/src/shared/api/reader.ts tient les deux chemins, et les tests de l’app relisent qu’un renouvellement laisse en place le cache et le disque que forgetThePaperWhenTheReaderChanges vide à un changement de lecteur (reader.test.ts, paper.test.ts). Aucun banc hors ligne ne le juge, le magasin du jeton étant celui de l’app et non du client.',
+          'Le seul jeton qui en remplace un autre pour le même abonné est celui de Reader.reopen, qui l’écrit sans appeler aucun observateur, là où signIn et signOut passent par hold qui les appelle : apps/mobile/src/shared/api/reader.ts tient les deux chemins, et les tests de l’app relisent qu’une reconnexion laisse en place le cache et le disque que forgetThePaperWhenTheReaderChanges vide à un changement de lecteur (reader.test.ts, paper.test.ts). Aucun banc hors ligne ne le juge, le magasin du jeton étant celui de l’app et non du client.',
       },
       R4: {
         convention:
-          'Reader.renew écrit au trousseau par la même fonction que hold (KEYCHAIN_KEYS.readerToken, ADR-0034), si bien qu’un téléphone redémarre sur le dernier jeton reçu et non sur celui du login. reader.test.ts relit l’aller-retour par le disque, source.service.test.ts celui depuis l’en-tête du service.',
+          'Reader.reopen écrit au trousseau par la même fonction que hold (KEYCHAIN_KEYS.readerToken, ADR-0034), si bien qu’un téléphone redémarre sur le dernier jeton reçu et non sur celui du login. reader.test.ts relit l’aller-retour par le disque.',
       },
       R5: {
         convention:
-          'Reader.renew n’écrit que si le jeton tenu est encore celui que la requête a porté, ce que le transport lui passe avec le jeton neuf : un jeton arrivé après une déconnexion ne reconnecte personne, et une réponse lente ne remet pas ce qu’une plus rapide a remplacé. reader.test.ts relit les deux cas.',
+          'Reader.reopen n’écrit que si le jeton tenu est encore celui qui est mort : un lecteur déconnecté pendant la reconnexion n’est reconnecté par personne, et des lectures qui échouent ensemble ne la rouvrent qu’une fois. reader.test.ts relit les deux cas.',
       },
     },
   },
@@ -1336,7 +1345,7 @@ export const BINDINGS = {
       R1: ['guardrail/module-expo-secure-store'],
       R2: {
         convention:
-          'createReader n’écrit les identifiants qu’après le jeton rendu par createSession(...).open, donc après un 200 du service : un login refusé lève avant l’écriture. reader.test.ts relit qu’un mot de passe refusé ne laisse rien au disque des identifiants.',
+          'createReader n’écrit les identifiants qu’après le jeton rendu par createSession(...).open, donc au bout du parcours de connexion : un login refusé lève avant l’écriture. reader.test.ts relit qu’un mot de passe refusé ne laisse rien au disque des identifiants.',
       },
       R3: {
         convention:
@@ -1388,6 +1397,113 @@ export const BINDINGS = {
       R6: {
         convention:
           'createAlerts met en pause les messages de OneSignal (InAppMessages.setPaused) avant toute autre chose que initialize, et app.config.ts écrit onesignal.disableLocation dans gradle.properties, que react-native-onesignal lit pour écarter du build le module de position. alerts.test.ts relit la pause dans l’ordre du démarrage.',
+      },
+    },
+  },
+  'ADR-0044': {
+    scope: {
+      // The recording as the contracts read it, the player that follows it with its screen, the one place that holds
+      // the native player, what stops a listening when the reader changes, and the bench its refusals are judged on.
+      paths: [
+        'packages/contracts/src/recording.ts',
+        'apps/mobile/src/features/listen/**',
+        'apps/mobile/src/shared/lib/audio/**',
+        'apps/mobile/src/_app/routes/listening-lifecycle.tsx',
+        'tools/guardrails/src/proofs/transport.ts',
+      ],
+    },
+    rules: {
+      R1: ['transport/reader-unnamed'],
+      R2: {
+        convention:
+          'RECORDING (packages/contracts/src/recording.ts) n’accepte qu’une adresse sous UPLOADS, le dossier des fichiers que publie le journal, et le lecteur natif ne reçoit que l’adresse d’un Recording. intake.test.ts relit qu’un autre hôte, un hôte qui commence comme celui du journal et une adresse en http sont refusés.',
+      },
+      R3: {
+        convention:
+          'La page d’un article ne monte ListenArticle que pour un lecteur connecté, et isRecorded (apps/mobile/src/features/listen/model/controller.ts) demande une durée d’enregistrement et un corps ouvert, pour montrer le bouton comme pour lancer l’écoute. controller.test.ts et listen.test.tsx relisent l’article sans enregistrement et le corps retenu.',
+      },
+      R4: ['transport/refusal-misread'],
+      R5: {
+        convention:
+          'Un AbortSignal par ouverture libère le lecteur natif, quel que soit le point atteint, et ListeningLifecycle (apps/mobile/src/_app/routes/listening-lifecycle.tsx) arrête l’écoute quand READER dit que le lecteur a changé. controller.test.ts relit l’arrêt et le passage à un autre article, audio.test.ts la libération pendant le chargement et après.',
+      },
+      R6: {
+        convention:
+          'La position est gardée sous l’adresse de l’enregistrement (Resume.key) ; une autre adresse rendue par le service fait repartir du début. controller.test.ts relit les deux cas.',
+      },
+    },
+  },
+  'ADR-0047': {
+    scope: {
+      // What ADR-0033 governed, unchanged: the client of the service with its judging, the door that hands it the
+      // platform's ports and the build's choice of source, the signal that tells the query library the app is back in
+      // front, and the bench that bends the client one port at a time.
+      paths: [
+        'packages/remote-api/**',
+        'apps/mobile/src/_app/model/focus.ts',
+        'apps/mobile/src/shared/api/**',
+        'apps/mobile/src/shared/config/source.ts',
+        'tools/guardrails/src/proofs/transport.ts',
+      ],
+    },
+    rules: {
+      R1: ['guardrail/module-huma-remote-api'],
+      R2: [
+        'transport/client',
+        'transport/no-deadline',
+        'transport/no-deadline-article',
+        'transport/hangs',
+        'transport/connection-held',
+      ],
+      R3: ['transport/cause-misnamed', 'transport/cause-misnamed-article'],
+      R4: [
+        'transport/impersonates',
+        'transport/impersonates-article',
+        'transport/claims-right',
+        'transport/invents-token',
+      ],
+      R5: ['transport/address-unknown'],
+      R6: {
+        convention:
+          'La source se nomme dans apps/mobile/src/shared/config/source.ts : sans EXPO_PUBLIC_CONTENT_SOURCE la build lit le mock, un mot que la liste ne tient pas arrête l’app à sa première ligne, et la mise en place des tests nomme le mock quoi que le shell ait exporté. Metro lit la même variable pour résoudre les variantes de service (ADR-0029), et la porte du contenu arrête une build dont le module lié nomme une autre source que la variable.',
+      },
+      R7: ['transport/reader-unnamed'],
+      R8: ['transport/expiry-misread', 'transport/refusal-misread'],
+      R9: {
+        convention:
+          'Une lecture qui échoue sur la cause « expired », que R8 sépare d’un refus ordinaire, rouvre la connexion depuis les identifiants gardés (ADR-0042) ou, à défaut, oublie le jeton : forgettingDeadTokens, dans apps/mobile/src/shared/api/reader.ts, le tient, et reader.test.ts relit les deux issues. Aucun banc hors ligne ne peut le juger, le magasin du jeton étant celui de l’app et non du client.',
+      },
+    },
+  },
+  'ADR-0048': {
+    scope: {
+      // The reading that honours the right and the bench where the delivered read client is judged, and the walk that
+      // turns what a subscriber types into a token, with the reader that runs it and the service's address it ends at.
+      paths: [
+        'packages/contracts/src/intake.ts',
+        'packages/remote-api/src/session.ts',
+        'packages/remote-api/src/session.test.ts',
+        'packages/remote-api/src/routes.ts',
+        'apps/mobile/src/shared/api/reader.ts',
+        'tools/guardrails/src/proofs/right.ts',
+        'tools/guardrails/src/proofs/transport.ts',
+      ],
+    },
+    rules: {
+      R1: ['right/reader', 'right/withheld-opened', 'right/granted-withheld', 'right/opening-for-whole'],
+      R2: ['transport/borrows-key'],
+      R3: {
+        convention:
+          'L’app demande à l’abonné l’adresse et le mot de passe de son compte, et createSession (packages/remote-api/src/session.ts) les envoie une fois, à la connexion du journal chez Qiota, puis à personne : session.test.ts relit qu’aucun autre pas du parcours ne les porte. Le client de lecture livré n’en porte aucun, ce que R2 tient.',
+      },
+      R4: {
+        convention:
+          'onwards (packages/remote-api/src/session.ts) ne rend une adresse à suivre que chez sso.qiota.com ou au retour du service, et le parcours s’arrête à l’adresse de l’app sans la demander. session.test.ts relit qu’une réponse qui mène ailleurs n’est pas suivie, et qu’un parcours qui tourne en rond finit.',
+      },
+      R5: ['secret/recorded-clean', 'secret/token', 'secret/token-named', 'secret/token-carried', 'secret/password'],
+      R6: {
+        convention:
+          'Chaque SessionError porte une phrase écrite d’avance, où seuls entrent un statut et un délai. session.test.ts relit, pour chaque échec du parcours, que son message ne dit ni une adresse, ni un code, ni ce que le lecteur a tapé.',
       },
     },
   },

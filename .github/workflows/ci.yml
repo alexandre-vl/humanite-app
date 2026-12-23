@@ -1,7 +1,6 @@
 # La CI rejoue sur le serveur ce que les hooks font en local, et ce qu'ils ne font pas : chercher un secret dans tout
 # l'historique, et construire l'app en natif depuis un clone propre, sans aucun secret. Les builds sont celles qu'une
-# release publie : la variante de service, qui ouvre la connexion de l'abonné sous la clé publique du client
-# (ADR-0040).
+# release publie : la variante de service, qui lit le journal et ouvre la connexion de l'abonné (ADR-0047, ADR-0048).
 name: CI
 
 on:

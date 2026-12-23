@@ -33,14 +33,6 @@ export const FILED_ID = z
   .brand('FiledId');
 export type FiledId = z.infer<typeof FILED_ID>;
 
-/**
- * The number the journal's service files a section's list under — `8` for Politique — as its menu gives it. The domain
- * never holds it: a section is its slug, and only the address of the section's list needs the number, which is why it
- * is a brand the menu's own schema mints, and not a number any count could be passed off as.
- */
-export const SECTION_NUMBER = z.number().int().positive().brand('SectionNumber');
-export type SectionNumber = z.infer<typeof SECTION_NUMBER>;
-
 /** An image key: the id of the item it illustrates, then what it shows — `pol-a5-hero`, `cul-a2-galerie`. */
 export const IMAGE_KEY = z
   .string()
@@ -63,9 +55,9 @@ export type IssueId = z.infer<typeof ISSUE_ID>;
 /**
  * The name the journal's site gives an article in its address, which the service sends beside every item as `slug` —
  * `elections-en-allemagne-victoire-de-la-gauche-percee-de-lafd-et-crise-pour-merz`: lowercase words and numbers joined
- * by single hyphens, as all 29 of a capture are. It is how a page of the journal names an article, and an alert of the
- * journal points at such a page (ADR-0043); none of the service's routes takes it, so the app reaches the article by
- * finding the item that carries it.
+ * by single hyphens, as those of its 400 newest items all were on 23/12/2026. It is how a page of the journal names an
+ * article, and an alert of the journal points at such a page (ADR-0043): the app finds the article among those it has
+ * read by the item that carries it, and asks the service for any other by the page's whole address.
  */
 export const ARTICLE_SLUG = z
   .string()
@@ -83,8 +75,7 @@ const ARTICLE_PAGE = /^https:\/\/(?:www\.)?humanite\.fr\/(?:[a-z0-9-]+\/)+(?<slu
 /**
  * The slug of the article an address of the journal's site names, or `null` for an address that names none: another
  * site, the site's own front, or a page whose last segment is not a slug. It says which article an address names, not
- * that the article exists: finding it is the reader of the service's lists' to do, and a page no list carries is still
- * a page, opened where it lives.
+ * that the article exists: a page no reading finds an article behind is still a page, opened where it lives.
  */
 export const slugOfPage = (address: string): ArticleSlug | null => {
   const slug = ARTICLE_SLUG.safeParse(ARTICLE_PAGE.exec(address)?.groups?.['slug']);

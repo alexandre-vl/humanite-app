@@ -2,14 +2,18 @@ import {
   blocksOf,
   PICTURE,
   readArticle,
+  readFront,
+  readLink,
   readList,
   readMenu,
   readPlain,
-  readProse,
+  readResults,
   readSummaries,
-  SECTIONS_KEY,
+  STANDFIRST,
   textOf,
 } from '@huma/contracts';
+import type { Article, Listing, Read } from '@huma/contracts';
+import type { UnknownRecord } from '@huma/unknown';
 import { isList, isRecord } from '@huma/unknown';
 import { expect, test } from 'vitest';
 import { RECORDED } from './recorded.ts';
@@ -19,21 +23,56 @@ import { RECORDED } from './recorded.ts';
  *
  * The contracts hold each reading to its rule on samples written for the purpose; these hold them to the answers a
  * capture recorded, which is a measurement and not a rule — and the measurement is what a new capture moves, so the
- * answers are walked rather than counted, and a route or a format no capture has shown yet is read by every case
+ * answers are walked rather than counted, and a route or a shape no capture has shown yet is read by every case
  * below without a line changing here. They live beside the client because the answers do: they are the answers of the
  * service this package asks.
  */
 
-/** Every list the capture kept, by the route that answered it. */
-const LISTS = [
-  { route: 'front', answer: RECORDED.front.answer },
-  { route: 'wire', answer: RECORDED.wire.answer },
-  { route: 'section', answer: RECORDED.section.answer },
-  { route: 'search', answer: RECORDED.search.answer },
-] as const;
+/** The records a list of an answer holds, whatever else sits among them. */
+const recordsIn = (list: unknown): readonly UnknownRecord[] =>
+  isList(list) ? list.flatMap((item): readonly UnknownRecord[] => (isRecord(item) ? [item] : [])) : [];
 
-/** Every body the capture holds, by the format the journal gave it. */
-const ARTICLES = Object.entries(RECORDED.articles).map(([format, kept]) => ({ format, answer: kept.answer }));
+/** The items a front puts on it: its own, those of a strip where the strip stood, and none of the strip of shorts. */
+const laidOut = recordsIn(RECORDED.front.answer.items).flatMap((entry) =>
+  entry['type'] === 'slider' ? (entry['style'] === 'shorts' ? [] : recordsIn(entry['items'])) : [entry],
+);
+
+/** Every list the capture kept, by the route that answered it, with the items it sent and what a reading makes of it. */
+const LISTS: readonly Readonly<{ route: string; sent: readonly UnknownRecord[]; read: Read<Listing> }>[] = [
+  { route: 'front', sent: laidOut, read: readFront(RECORDED.front.answer) },
+  { route: 'wire', sent: recordsIn(RECORDED.wire.answer.items), read: readList(RECORDED.wire.answer) },
+  { route: 'section', sent: recordsIn(RECORDED.section.answer.items), read: readList(RECORDED.section.answer) },
+  {
+    route: 'search',
+    sent: recordsIn(RECORDED.search.answer.articles.items),
+    read: readResults(RECORDED.search.answer),
+  },
+];
+
+/** Every item of every list, as the service sent it. */
+const SENT = LISTS.flatMap(({ sent }) => sent);
+
+/** What a reading made, or the reason it refused, thrown so a case that expected an item says why it has none. */
+const made = <Item>(read: Read<Item>): Item => {
+  if ('refused' in read) {
+    throw new Error(read.refused);
+  }
+  return read.item;
+};
+
+/** Every article the capture holds, by the shape the service gave it. */
+const ARTICLES: readonly Readonly<{ shape: string; answer: UnknownRecord }>[] = Object.entries(RECORDED.articles).map(
+  ([shape, kept]) => ({ shape, answer: kept.answer }),
+);
+
+/** The first article recorded whose shape says all of `parts`, as the service answered it. */
+const recorded = (...parts: readonly string[]): UnknownRecord => {
+  const kept = ARTICLES.find(({ shape }) => parts.every((part) => shape.split('/').includes(part)));
+  if (kept === undefined) {
+    throw new Error(`aucun article enregistré n’est ${parts.join(' et ')}`);
+  }
+  return kept.answer;
+};
 
 /** Every value held under one of `keys`, at whatever depth of whatever answer holds it. */
 const fieldsOf = (value: unknown, keys: readonly string[]): readonly string[] => {
@@ -51,90 +90,83 @@ const fieldsOf = (value: unknown, keys: readonly string[]): readonly string[] =>
 };
 
 /** What a screen puts on a line rather than in a paragraph, whichever answer of the service carries it. */
-const LINES = fieldsOf(RECORDED, ['title', 'description', 'excerpt', 'image_caption', 'name']);
+const LINES = fieldsOf(RECORDED, ['title', STANDFIRST, 'excerpt', 'legend', 'credit', 'name', 'label']);
 
-/** Every picture address the capture kept. */
-const IMAGES = fieldsOf(RECORDED, ['image']);
+/** What a reading made of an article's body, one line to a block. */
+const linesOf = (article: Article): readonly string[] => blocksOf(article).map(textOf);
 
-/** What a reading made of a body, run together, so a whole can be searched for what should not be in it. */
-const words = (html: string): string => readProse(html).map(textOf).join('\n');
+/** Markup, or an entity, that a reading should have turned into the words it stands for. */
+const MARKUP = /<[^>]*>|&[a-z]+;|&#\d+;/iu;
 
-test('the capture holds lists, bodies, short fields and pictures to read', () => {
-  expect(ARTICLES.length).toBeGreaterThan(0);
+test('the capture holds lists, bodies and short fields to read', () => {
+  expect(ARTICLES.length).toBeGreaterThan(4);
   expect(LINES.length).toBeGreaterThan(50);
-  expect(IMAGES.length).toBeGreaterThan(10);
 });
 
-test.each(LISTS)(
-  '$route: every item the service answered is read, in its order, and none is set aside',
-  ({ answer }) => {
-    const read = readList(answer);
-    if (!('item' in read)) {
-      throw new Error(read.refused);
-    }
-    expect(read.item.intake.setAside).toEqual([]);
-    expect(read.item.intake.kept.map((summary) => summary.id)).toEqual(answer.posts.map((post) => post.id));
-    expect(read.item.sent).toBe(answer.posts.length);
-  },
-);
+test.each(LISTS)('$route: every item the service answered is read, in its order, and none is set aside', (list) => {
+  const { intake } = made(list.read);
+  expect(intake.setAside).toEqual([]);
+  expect(intake.kept.map((summary) => summary.id)).toEqual(list.sent.map((item) => String(item['id'])));
+});
 
-test.each(LISTS)('$route: no title or standfirst reaches the domain carrying the journal’s markup', ({ answer }) => {
-  const lines = readSummaries(answer.posts).kept.flatMap((summary) => [
-    summary.title,
-    ...(summary.standfirst === undefined ? [] : [summary.standfirst]),
+test('the front is whole, and every paged list says another page follows', () => {
+  const followed = LISTS.map(({ route, read }) => [route, made(read).followed]);
+  expect(Object.fromEntries(followed)).toEqual({ front: false, wire: true, section: true, search: true });
+});
+
+/** The front sets its shorts in a strip: they look like items, and the service answers 404 to each. */
+test('the shorts of the front are not among its articles', () => {
+  const shorts = recordsIn(RECORDED.front.answer.items).filter((entry) => entry['style'] === 'shorts');
+  const ids = shorts.flatMap((strip) => recordsIn(strip['items'])).map((item) => String(item['id']));
+  expect(ids.length).toBeGreaterThan(0);
+  expect(made(readFront(RECORDED.front.answer)).intake.kept.filter((summary) => ids.includes(summary.id))).toEqual([]);
+});
+
+test('no title, standfirst or name reaches the domain carrying the journal’s markup', () => {
+  const lines = readSummaries(SENT).kept.flatMap(({ title, standfirst, excerpt, byline }) => [
+    title,
+    standfirst ?? '',
+    excerpt ?? '',
+    byline ?? '',
   ]);
-  expect(lines.filter((line) => /<[^>]*>|&[a-z]+;|&#\d+;/iu.test(line))).toEqual([]);
+  expect(lines.filter((line) => MARKUP.test(line))).toEqual([]);
 });
 
-/** Every caption the capture kept, as the service wrote it: the lists' pictures, then the articles'. */
-const CAPTIONS = fieldsOf(RECORDED, ['image_caption']);
-
-/** The journal writes its credit into the caption, behind a « © »; a reading sets it apart, whole, and keeps no mark. */
-test('a credit written into a caption is read apart from it, and the caption keeps no mark of it', () => {
-  const credited = CAPTIONS.filter((html) => readPlain(html).includes('©'));
-  expect(credited.length).toBeGreaterThan(0);
-  const read = LISTS.flatMap(({ answer }) => readSummaries(answer.posts).kept).flatMap((summary) =>
-    summary.hero === undefined ? [] : [summary.hero],
-  );
-  const split = read.filter((hero) => hero.credit !== undefined);
-  expect(split.length).toBeGreaterThan(0);
-  expect(split.filter((hero) => !(hero.credit ?? '').startsWith('©\u00A0'))).toEqual([]);
-  expect(read.filter((hero) => (hero.caption ?? '').includes('©'))).toEqual([]);
+/** The service gives a credit a line of its own, and the desk writes its « © » on it: a reading keeps the two apart. */
+test('a credit is read as the journal prints one, and no caption keeps a mark of it', () => {
+  const heroes = readSummaries(SENT).kept.flatMap(({ hero }) => (hero === undefined ? [] : [hero]));
+  const credits = heroes.flatMap(({ credit }) => (credit === undefined ? [] : [credit]));
+  expect(credits.length).toBeGreaterThan(0);
+  expect(credits.filter((credit) => !credit.startsWith('©\u00A0'))).toEqual([]);
+  expect(heroes.filter(({ caption }) => (caption ?? '').includes('©'))).toEqual([]);
+  expect(heroes.filter(({ caption }) => MARKUP.test(caption ?? ''))).toEqual([]);
 });
 
-test('the menu is read whole, in the newsroom’s order, each section with the id its list is filed under', () => {
-  const menu = readMenu(RECORDED.menu.answer);
-  if (!('item' in menu)) {
-    throw new Error(menu.refused);
-  }
-  expect(menu.item.setAside).toEqual([]);
-  expect(menu.item.kept).toHaveLength(RECORDED.menu.answer[SECTIONS_KEY].length);
-  expect(menu.item.kept[0]).toEqual({ section: { id: 'politique', label: 'Politique' }, serviceId: 19565 });
+test('the menu is read whole, in the newsroom’s order, each section under the slug its list is filed under', () => {
+  const explorer = recordsIn(RECORDED.menu.answer.menus).find((menu) => menu['key'] === 'explorer');
+  const sections = recordsIn(explorer?.['items']).filter((entry) => entry['type'] === 'section');
+  const { kept, setAside } = made(readMenu(RECORDED.menu.answer));
+  expect(setAside).toEqual([]);
+  expect(kept).toHaveLength(sections.length);
+  expect(kept[0]).toEqual({ id: 'politique', label: 'Politique' });
 });
 
-test('a date of the service is read on the newsroom’s clock, not as UTC', () => {
-  const [first] = RECORDED.wire.answer.posts;
-  const [read] = readSummaries(RECORDED.wire.answer.posts).kept;
-  expect(first.date).toMatch(/^2026-09-21T/u);
-  expect(Date.parse(read?.publishedAt ?? '')).toBe(Date.parse(`${first.date}+02:00`));
+test('a date of the service is read as the instant it names, on the offset it writes', () => {
+  const [first] = RECORDED.wire.answer.items;
+  const [read] = readSummaries(RECORDED.wire.answer.items).kept;
+  expect(first.published_at).toBe('2026-12-23T10:54:20+00:00');
+  expect(Date.parse(read?.publishedAt ?? '')).toBe(Date.UTC(2026, 11, 23, 10, 54, 20));
 });
 
-test('a picture of the journal comes through as the journal’s, with the words under it read as a line', () => {
-  const illustrated = readSummaries(RECORDED.front.answer.posts).kept.filter((summary) => summary.hero !== undefined);
-  expect(illustrated.length).toBeGreaterThan(0);
-  for (const summary of illustrated) {
-    expect(summary.hero?.picture.kind).toBe('journal');
-    expect(summary.hero?.caption ?? '').not.toMatch(/<[^>]*>|&[a-z]+;|&#\d+;/iu);
-  }
-});
-
-test('every picture the journal served is one the contracts read as the journal’s', () => {
-  expect(IMAGES.filter((url) => !PICTURE.safeParse({ kind: 'journal', url }).success)).toEqual([]);
+/** Every cover of an article is the journal's, whose address the contracts take as the app draws it. */
+test('every cover the journal served is one the contracts read as the journal’s', () => {
+  const covers = SENT.flatMap((item) => fieldsOf(item['cover'], ['source_url']));
+  expect(covers.length).toBeGreaterThan(10);
+  expect(covers.filter((url) => !PICTURE.safeParse({ kind: 'journal', url }).success)).toEqual([]);
 });
 
 test('no short field of the service reaches a screen carrying a tag, an entity or a blank at its edges', () => {
-  expect(LINES.filter((html) => /<[^>]*>/u.test(readPlain(html)))).toEqual([]);
-  expect(LINES.filter((html) => /&[a-z]+;|&#\d+;/iu.test(readPlain(html)))).toEqual([]);
+  expect(LINES.filter((html) => MARKUP.test(readPlain(html)))).toEqual([]);
   expect(LINES.filter((html) => readPlain(html) !== readPlain(html).trim())).toEqual([]);
 });
 
@@ -144,111 +176,125 @@ test('the space the journal writes so a line will not break there survives the r
   expect(spaced.filter((html) => !readPlain(html).includes('\u00A0'))).toEqual([]);
 });
 
-test.each(ARTICLES)('$format: the article is read whole, and its body is blocks a screen knows', ({ answer }) => {
-  const read = readArticle(answer);
-  if (!('item' in read)) {
-    throw new Error(read.refused);
-  }
-  const kinds = new Set(blocksOf(read.item).map((block) => block.type));
-  expect([...kinds].every((kind) => kind === 'heading' || kind === 'paragraph' || kind === 'quote')).toBe(true);
-});
-
+/** The service says who may read a body, and `is_premium` says only that the journal sells it to someone. */
 test.each(ARTICLES)(
-  '$format: nothing written for a browser, nor the close of every article, survives',
-  ({ answer }) => {
-    const read = words(answer.content_array[0]);
-    expect(read).not.toMatch(/<[^>]*>/u);
-    expect(read).not.toMatch(/&[a-z]+;|&#\d+;/iu);
-    expect(read).not.toContain('function');
-    expect(read).not.toContain('Sur le même thème');
-    expect(read).not.toContain('form_don');
-    expect(read).not.toMatch(/\p{Ll}\p{Lu}/u);
+  '$shape: the article is read, its body open to whom the service gave it and to no one else',
+  (kept) => {
+    const article = made(readArticle(kept.answer));
+    expect(article.body.kind).toBe(kept.shape.split('/').includes('withheld') ? 'withheld' : 'open');
+    expect(article.title).toBe(readPlain(String(kept.answer['title'])));
   },
 );
 
-test('an interview becomes the questions and the answers it is made of, and keeps where its links point', () => {
-  const read = readArticle(RECORDED.articles.opinion.answer);
-  if (!('item' in read)) {
-    throw new Error(read.refused);
-  }
-  const blocks = blocksOf(read.item);
-  expect(read.item.format).toBe('column');
-  expect(blocks.filter((block) => block.type === 'heading').length).toBeGreaterThanOrEqual(2);
-  expect(blocks.filter((block) => block.type === 'paragraph').length).toBeGreaterThanOrEqual(8);
-  const linked = blocks.flatMap((block) =>
-    block.type === 'paragraph' ? block.spans.filter((span) => span.type === 'link') : [],
+test.each(ARTICLES)(
+  '$shape: nothing written for a browser, and no other article’s headline, survives',
+  ({ answer }) => {
+    const article = made(readArticle(answer));
+    const words = article.body.kind === 'open' ? linesOf(article).join('\n') : '';
+    expect(words).not.toMatch(MARKUP);
+    expect(words).not.toContain('corps tronqué');
+    expect(words).not.toMatch(/\p{Ll}\p{Lu}\p{Ll}/u);
+    const trees = [answer['visible_content'], answer['full_content']].map(recordsIn);
+    const headlines = trees
+      .flat()
+      .filter((node) => node['type'] === 'block:related_article')
+      .flatMap((node) => (isRecord(node['attrs']) ? [readPlain(String(node['attrs']['title']))] : []));
+    expect(headlines.filter((headline) => words.includes(headline))).toEqual([]);
+  },
+);
+
+/**
+ * A reserved article a reader bought comes with both texts, the opening anyone sees and the whole of it. The recording
+ * keeps of the whole what the opening shows, this repository being public, so its end is written here.
+ */
+test('a reader who bought an article is given the whole of it, and not the opening anyone sees', () => {
+  const bought = recorded('bought');
+  const opening = String(bought['visible_content_html']);
+  expect(String(bought['full_content_html']).length).toBeLessThan(opening.length + 40);
+  const whole = { ...bought, full_content_html: `${String(bought['full_content_html'])}<p>La fin, vendue.</p>` };
+  const lines = linesOf(made(readArticle(whole)));
+  expect(lines.at(-1)).toBe('La fin, vendue.');
+  expect(lines.join('\n')).not.toContain('...');
+  expect(linesOf(made(readArticle({ ...bought, full_content_html: null, full_content: null }))).at(-1)).toMatch(
+    /\.\.\.$/u,
   );
-  expect(linked[0]).toEqual({
-    type: 'link',
-    text: 'sa première note sur l’héritage',
-    url: 'https://www.humanite.fr/social-et-economie/fiscalite/quelle-fiscalite-juste-pour-lheritage',
-  });
+});
+
+/** A speaker is introduced in one line — the name in bold, then what they do — as the journal writes it. */
+test('the box introducing a speaker is read as one line, where the text left a place for it', () => {
+  const lines = linesOf(made(readArticle(recorded('debater'))));
+  expect(lines[0]).toBe('Par Meriem Ghenim, avocate');
+});
+
+test('a box is read where it stood, its title as a heading and its text after it', () => {
+  const blocks = blocksOf(made(readArticle(recorded('encadre'))));
+  const at = blocks.findIndex((block) => textOf(block) === 'Les signataires');
+  expect(blocks[at]?.type).toBe('heading');
+  expect(blocks[at + 1]?.type).toBe('paragraph');
+});
+
+/** A mark without its note would be a stray figure at the end of a word. */
+test('a note is read under the mark the text gives it, after the text', () => {
+  const lines = linesOf(made(readArticle(recorded('debater', 'footnote_ref'))));
+  expect(lines.at(-1)).toMatch(/^\(1\) Cass\. crim\./u);
+  expect(lines.slice(0, -1).filter((line) => line.includes('\u00A0(1)'))).toHaveLength(1);
+});
+
+test('a link of a body keeps where it points', () => {
+  const linked = blocksOf(made(readArticle(recorded('classic', 'open')))).flatMap((block) =>
+    block.type === 'paragraph' ? block.spans.flatMap((span) => (span.type === 'link' ? [span.url] : [])) : [],
+  );
+  expect(linked.length).toBeGreaterThan(0);
+  expect(linked.filter((url) => !url.startsWith('https://'))).toEqual([]);
 });
 
 test('a video of the journal is read as a video, with its film and its body open', () => {
-  const read = readArticle(RECORDED.articles.video.answer);
-  if (!('item' in read)) {
-    throw new Error(read.refused);
-  }
-  expect(read.item.format).toBe('video');
-  expect(read.item.film).toBeDefined();
-  expect(read.item.body.kind).toBe('open');
+  const article = made(readArticle(recorded('video')));
+  expect(article.format).toBe('video');
+  expect(article.film?.url).toBe('https://dai.ly/xbzizmm');
+  expect(article.body.kind).toBe('open');
 });
 
 /**
  * A film is what a video item links to, and a link that is no film of the journal costs the item that link and nothing
- * else, as a picture from elsewhere costs it its picture. Sent as `null`, it used to cost the whole item.
+ * else, as a picture from elsewhere costs it its picture.
  */
 test.each([
   { sent: 'as null', film: null },
-  { sent: 'as an address that is no film of the journal', film: 'https://example.org/video' },
+  { sent: 'as an address that is no film of the journal', film: { source_url: 'https://example.org/video' } },
 ])('a video whose film is sent $sent is kept, without a film', ({ film }) => {
-  const read = readArticle({ ...RECORDED.articles.video.answer, video_url: film });
-  if (!('item' in read)) {
-    throw new Error(read.refused);
-  }
-  expect(read.item.format).toBe('video');
-  expect(read.item.film).toBeUndefined();
+  const article = made(readArticle({ ...recorded('video'), main_video: film }));
+  expect(article.format).toBe('video');
+  expect(article.film).toBeUndefined();
 });
 
-/** The recorded column as an answer that holds every field of the item and no body. */
-const BODILESS = Object.fromEntries(
-  Object.entries(RECORDED.articles.opinion.answer).filter(([field]) => field !== 'content_array'),
-);
-
 /**
- * The service answers every list without a token, and there `right` only repeats `premium`; on an article it is the
- * reader's own. Asked for a reserved article without a token, it sends the item and no body at all — measured on the
- * phone, 23/09/2026. A body sent beside `right: false` would not be this reader's either, and reading it would unlock
- * it: both shapes are withheld, and nothing of a body is read.
+ * What the service shows anyone of an article it keeps back is its opening, and on a list nothing says whose it is.
+ * Reading that opening, or a whole sent beside the refusal, would hand a reader an article that stops mid-way, or one
+ * they have not bought.
  */
 test.each([
-  { shape: 'the item alone, as the service answers it', answer: { ...BODILESS, right: false } },
-  { shape: 'a body beside the refusal', answer: { ...RECORDED.articles.opinion.answer, right: false } },
-])('a reserved article is read as withheld — $shape', ({ answer }) => {
-  const read = readArticle(answer);
-  if (!('item' in read)) {
-    throw new Error(read.refused);
-  }
-  expect(read.item.body).toEqual({ kind: 'withheld' });
-  expect(read.item.title).toBe(readPlain(RECORDED.articles.opinion.answer.title));
-  expect(JSON.stringify(read.item)).not.toContain('paragraph');
+  { shape: 'the opening beside it, as the service answers it', over: {} },
+  { shape: 'the whole beside it', over: { full_content_html: '<p>Le corps entier.</p>' } },
+])('an article kept back is withheld, with $shape', ({ over }) => {
+  const article = made(readArticle({ ...recorded('withheld'), ...over }));
+  expect(article.body).toEqual({ kind: 'withheld' });
+  expect(JSON.stringify(article)).not.toContain('paragraph');
 });
 
 /** One odd item costs the list nothing but itself: set aside where it sat, with its reason, the rest served. */
 test('an item the schemas cannot read is set aside where it sat, and the rest are served', () => {
-  const [first] = RECORDED.front.answer.posts;
-  const odd = [
+  const [first] = SENT;
+  const intake = readSummaries([
     first,
-    { ...first, id: '3999997', article_format: 'podcast' },
-    { ...first, id: '3999998', date: 'hier matin' },
-    { ...first, id: '3999999' },
-  ];
-  const intake = readSummaries(odd);
+    { ...first, id: 3_999_997, article_format: 'podcast' },
+    { ...first, id: 3_999_998, published_at: 'hier matin' },
+    { ...first, id: 3_999_999 },
+  ]);
   expect(intake.setAside.map((aside) => aside.at)).toEqual([1, 2]);
-  expect(intake.setAside[0]?.says).toContain('article_format');
+  expect(intake.setAside[0]?.says).toMatch(/^article_format : .* \(reçu « podcast »\)$/u);
   expect(intake.setAside[1]?.says).toContain('hier matin');
-  expect(intake.kept.map((summary) => summary.id)).toEqual([first.id, '3999999']);
+  expect(intake.kept.map((summary) => summary.id)).toEqual([String(first?.['id']), '3999999']);
 });
 
 /**
@@ -256,101 +302,62 @@ test('an item the schemas cannot read is set aside where it sat, and the rest ar
  * keeps its own, as the service sent it.
  */
 test('every item the service listed keeps the slug the service gave it', () => {
-  for (const { answer } of LISTS) {
-    const sent = answer.posts.map((post) => post.slug);
-    expect(readSummaries(answer.posts).kept.map((summary) => summary.slug)).toEqual(sent);
-  }
+  expect(readSummaries(SENT).kept.map((summary) => summary.slug)).toEqual(SENT.map((item) => item['slug']));
 });
 
 /** A slug nothing prints costs nothing but itself: sent as null, as a number or as no slug at all, the item stays. */
 test('a slug the contracts cannot read costs the item its slug, and not the item', () => {
-  const [first] = RECORDED.front.answer.posts;
+  const [first = {}] = SENT;
   const unnamed = Object.fromEntries(Object.entries(first).filter(([field]) => field !== 'slug'));
   const intake = readSummaries([
     { ...first, slug: null },
-    { ...first, id: '3999997', slug: 3861029 },
-    { ...first, id: '3999998', slug: 'Élections en Allemagne' },
-    { ...unnamed, id: '3999999' },
+    { ...first, slug: 3_861_029 },
+    { ...first, slug: 'Élections en Allemagne' },
+    unnamed,
   ]);
   expect(intake.setAside).toEqual([]);
   expect(intake.kept.map((summary) => summary.slug)).toEqual([undefined, undefined, undefined, undefined]);
 });
 
-/** A reason names the value it refused: a shape nobody has seen is known by its name the first time it comes. */
-test('the reason an item is set aside names what the service sent, and not only where', () => {
-  const [first] = RECORDED.front.answer.posts;
-  const [aside] = readSummaries([{ ...first, article_format: 'podcast' }]).setAside;
-  expect(aside?.says).toMatch(/^article_format : .* \(reçu « podcast »\)$/u);
-});
-
-/**
- * `live` came on the phone's wire after the capture: the running coverage of an event. It keeps its own name, and so
- * does a chapter of a series — each is an article a reader is told is one.
- */
-test('an item of running coverage and a chapter of a series are read as what they are', () => {
-  const [first] = RECORDED.front.answer.posts;
-  const intake = readSummaries([
-    { ...first, article_format: 'live' },
-    { ...first, id: '3999999', article_format: 'serie' },
-  ]);
-  expect(intake.setAside).toEqual([]);
-  expect(intake.kept.map((summary) => summary.format)).toEqual(['live', 'series']);
-});
-
 test('a list of which no item could be read is refused, and says why; an empty one is a list holding nothing', () => {
-  const unread = readList({ posts: RECORDED.wire.answer.posts.map((post) => ({ ...post, date: 'hier soir' })) });
+  const { pagination } = RECORDED.wire.answer;
+  const unread = readList({ items: SENT.map((item) => ({ ...item, published_at: 'hier soir' })), pagination });
   expect('refused' in unread && unread.refused).toContain('hier soir');
-  expect(readList({ posts: [] })).toEqual({ item: { intake: { kept: [], setAside: [] }, sent: 0 } });
+  const past = made(readList({ items: [], pagination: { ...pagination, total: 0 } }));
+  expect(past).toEqual({ intake: { kept: [], setAside: [] }, followed: false });
 });
 
+/** The opening is there on every article, and the right to the rest too: a body without either is not one it sends. */
 test.each([
   {
     shape: 'a body that is not the service’s',
-    answer: { ...RECORDED.articles.opinion.answer, content_array: 'pas une liste' },
-    received: '« pas une liste »',
+    field: 'visible_content_html',
+    value: ['une liste'],
+    received: 'une liste',
   },
-  { shape: 'no body where the reader has a right to one', answer: BODILESS, received: 'rien' },
-])('an article with $shape is refused with its reason, not read as an empty one', ({ answer, received }) => {
-  const read = readArticle(answer);
-  expect('refused' in read && read.refused).toContain('content_array');
+  { shape: 'no body', field: 'visible_content_html', value: undefined, received: 'rien' },
+  { shape: 'no word of who may read it', field: 'paywalled', value: undefined, received: 'rien' },
+])('an article with $shape is refused with its reason, not read as an empty one', ({ field, value, received }) => {
+  const read = readArticle({ ...recorded('classic', 'open'), [field]: value });
+  expect('refused' in read && read.refused).toContain(field);
   expect('refused' in read && read.refused).toContain(`(reçu ${received})`);
 });
 
 /**
  * The head of an article is drawn twice — once from what a list knew, once from the article itself — and a reader
- * sees one head, so the two must be the same. An article filed with no standfirst of its own is where that broke: the
- * list stood the opening of the body in its place and the article did not, so the head lost a sentence under the
- * reader's eyes and everything below it jumped up. The two fields are kept apart so that neither reading can invent a
- * standfirst the other does not have — whether the body comes or is kept back.
+ * sees one head, so the two must be the same: an article filed without a standfirst has none in either, and the start
+ * of its text is kept apart, under its own name.
  */
-test('un article sans standfirst n’en porte pas, corps donné ou retenu, et garde le début du corps à part', () => {
-  const filedWithout = { ...RECORDED.articles.opinion.answer, description: '' };
-  const open = readArticle(filedWithout);
-  const withheld = readArticle({ ...BODILESS, description: '', right: false });
-  if (!('item' in open) || !('item' in withheld)) {
-    throw new Error('l’article enregistré n’a pas été lu');
+test('an article filed without a standfirst carries none, its body given or withheld', () => {
+  for (const kept of [recorded('open'), recorded('withheld')]) {
+    const article = made(readArticle({ ...kept, [STANDFIRST]: '' }));
+    expect(article.standfirst).toBeUndefined();
+    expect(article.excerpt).toBe(readPlain(String(kept['excerpt'])));
   }
-  expect(open.item.standfirst).toBeUndefined();
-  expect(withheld.item.standfirst).toBeUndefined();
-  expect(open.item.excerpt).toBe(readPlain(RECORDED.articles.opinion.answer.excerpt));
 });
 
-/** A speaker of a debate is introduced in one line — the name in bold, then what she does — as the journal writes it. */
-test('the box introducing a speaker of a debate is read as one line, and not as a name and a job apart', () => {
-  const read = readArticle(RECORDED.articles.opinion.answer);
-  if (!('item' in read)) {
-    throw new Error(read.refused);
-  }
-  const lines = blocksOf(read.item).map(textOf);
-  expect(lines).toContain('Cécile Duflot, directrice générale d’Oxfam France');
-  expect(lines).not.toContain('Cécile Duflot');
-});
-
-/** Every video item the capture kept links to its film, and the reading keeps the link; nothing else carries one. */
-test('a video of the journal keeps the film it links to, and no other item has one', () => {
-  const read = LISTS.flatMap(({ answer }) => readSummaries(answer.posts).kept);
-  const videos = read.filter((summary) => summary.format === 'video');
-  expect(videos.length).toBeGreaterThan(0);
-  expect(videos.filter((summary) => summary.film === undefined)).toEqual([]);
-  expect(read.filter((summary) => summary.format !== 'video' && summary.film !== undefined)).toEqual([]);
+test('the link the service was asked about leads to the article of that page', () => {
+  const listed = readSummaries(SENT).kept.find((summary) => summary.slug === RECORDED.link.answer.slug);
+  expect(listed).toBeDefined();
+  expect(made(readLink(RECORDED.link.answer))).toBe(listed?.id);
 });
