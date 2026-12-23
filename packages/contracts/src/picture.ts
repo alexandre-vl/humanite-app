@@ -1,17 +1,7 @@
 import { z } from 'zod';
 import type { Finding } from './finding.ts';
 import { IMAGE_KEY } from './ids.ts';
-
-/**
- * Where the journal keeps its pictures. Every picture of the 519 items of one capture was an address under this
- * prefix, and so was every picture set inside a body; the server answers each of them in WebP whatever the extension
- * says, and keeps it a year (`cache-control: public, max-age=31536000`).
- *
- * A picture pointing anywhere else is refused rather than fetched. The app asks a network for what an answer names,
- * and an answer is something it does not hold: a picture of the journal comes from the journal, and nothing that
- * says otherwise is a picture of the journal.
- */
-const UPLOADS = 'https://www.humanite.fr/wp-content/uploads/';
+import { UPLOADS } from './uploads.ts';
 
 /**
  * Where the picture of an item comes from: a key of the corpus, whose files the bundler resolves at build time, or an
@@ -20,6 +10,9 @@ const UPLOADS = 'https://www.humanite.fr/wp-content/uploads/';
  * Two sources and not one, because the two are resolved in two different ways and neither can pass for the other: a
  * key the bundler never saw names nothing, and an address is not a file inside the app. The union makes a reader of
  * a picture say which one it holds before it does anything with it.
+ *
+ * The journal's server answers a picture in WebP whatever the extension says, and keeps it a year
+ * (`cache-control: public, max-age=31536000`), measured on 23/12/2026.
  */
 export const PICTURE = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('corpus'), key: IMAGE_KEY }),
@@ -33,12 +26,11 @@ const WIDTH = /([?&])w=\d+/u;
 /**
  * The same picture of the journal, asked for at a width.
  *
- * The service lists every picture at a width of its own choosing — twelve hundred pixels, four hundred and thirty-three
- * times out of five hundred and nineteen — and its server scales it down to any width it is asked, never up. A
- * thumbnail three hundred and twenty pixels wide that took the address as listed would download a picture nearly four
- * times as wide as its box, on every row of every list. So the width is replaced, and nothing else is touched: a
- * picture set inside a body carries a height and a crop beside its width, and losing them would hand back a different
- * picture.
+ * The service gives every cover as the desk filed it, at no width at all, and its server scales a picture down to any
+ * width it is asked, never up. A thumbnail three hundred and twenty pixels wide that took the address as given would
+ * download the whole of it, on every row of every list. So the width is added, or replaced where the address names
+ * one, and nothing else is touched: a picture set inside a body can carry a height and a crop beside its width, and
+ * losing them would hand back a different picture.
  */
 export const atWidth = (address: string, width: number): string =>
   WIDTH.test(address)
@@ -51,8 +43,8 @@ export type PictureCode = 'picture/width-ignored' | 'picture/address-changed' | 
 /** A way of asking for a picture at a width, which is what the judging below is handed rather than reaching for one. */
 export type Resize = (address: string, width: number) => string;
 
-/** A picture as the service lists it: the one parameter of its address is the width the service chose. */
-const LISTED = `${UPLOADS}2026/05/p16-CLimat_MER.jpg?w=1200`;
+/** A picture as the service lists it: its address, and no word of a width. */
+const LISTED = `${UPLOADS}2026/05/p16-CLimat_MER.jpg`;
 
 /** A picture as a body sets it: a width, and a height and a crop that asking for another width must not cost. */
 const CROPPED = `${UPLOADS}2026/09/p4-duflot_MAR.jpg?w=150&h=150&crop=1`;
@@ -76,9 +68,9 @@ const othersOf = (address: string): readonly string[] =>
 /**
  * Whether a way of asking for a picture asks for the width of the place it fills, and for that picture and no other.
  *
- * The way is handed in rather than reached for, so a fixture can hand in one that leaves the width as the service
- * listed it, or sends the address somewhere else, or drops what else the address says — and read the code that comes
- * back. Both samples are shapes the journal's own server was seen answering.
+ * The way is handed in rather than reached for, so a fixture can hand in one that takes the address as the service
+ * lists it, or sends it somewhere else, or drops what else it says — and read the code that comes back. Both samples
+ * are shapes the journal's own server was seen answering.
  */
 export const judgePicture = (resize: Resize): readonly Finding<PictureCode>[] => {
   const asked = [LISTED, CROPPED].map((address) => ({ address, answer: resize(address, WANTED) }));

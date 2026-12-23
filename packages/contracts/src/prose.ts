@@ -4,32 +4,25 @@ import { WEB_ADDRESS } from './content.ts';
 import type { SpanInput } from './content.ts';
 import type { Finding } from './finding.ts';
 import { PICTURE } from './picture.ts';
+import type { RemoteBlock, RemoteNote } from './remote.ts';
+import { REMOTE_BLOCK, REMOTE_NODE } from './remote.ts';
 import { typeset, UNBREAKABLE } from './typography.ts';
 
 /**
  * How a body the journal publishes becomes the blocks a screen knows.
  *
- * The service answers one string per article: the whole page as WordPress rendered it, forty-five to seventy-six
- * kilobytes of it, scripts and a donation form included. A screen must never see any of that — the primitives take
- * branded text and nothing else — so this is where the markup stops. What comes out is the closed union the contracts
- * declare, parsed by their own schema, and what could not be turned into one of its members is dropped rather than
- * smuggled through as a string.
+ * The service answers one string per article — the text as WordPress rendered it, 3,500 signs of it at the median of
+ * 84 bodies and 13,500 at the most — and, beside it, what it took out of that text: a box, a speaker of a debate, the
+ * notes. A screen must never see any of that markup — the primitives take branded text and nothing else — so this is
+ * where it stops. What comes out is the closed union the contracts declare, parsed by their own schema, and what could
+ * not be turned into one of its members is dropped rather than smuggled through as a string.
  *
  * Nothing here is a general HTML parser and nothing here should become one. It reads the shapes this journal's own
- * renderer emits, measured on the bodies of a capture: paragraphs with links, emphasis and bold, its own question
- * block, the box that introduces a speaker of a debate, headings, quotes, and a picture of the journal with the words
- * under it. A shape it does not know leaves no trace — which is the point, and which `judgeProse` is there to keep
- * true.
+ * renderer emits, measured on the bodies of a capture and on 400 others the service gave on 23/12/2026: paragraphs
+ * with links, emphasis and bold, its own question block, headings, quotes, lists, and a picture of the journal with the
+ * words under it. A shape it does not know leaves no trace — which is the point, and which `judgeProse` is there to
+ * keep true.
  */
-
-/**
- * Where the journal closes every one of its articles. Everything from here on belongs to a form, not to an article.
- *
- * Exported because a second reader depends on it: the capture tool trims a recorded body around this very mark, and a
- * trim that cut somewhere else would hand this reading a body shaped like no body the service sends. One mark, read by
- * both, cannot drift between them.
- */
-export const DONATION = '<div id="form_don"';
 
 /**
  * Elements whose text is not prose and must never reach a reader. An embedded player goes with them, frame and all:
@@ -38,25 +31,13 @@ export const DONATION = '<div id="form_don"';
 const DROPPED = /<(script|style|svg|noscript|form|iframe)\b[^>]*>[\s\S]*?<\/\1>/giu;
 
 /** The block-level elements a body of this journal is made of. */
-const BLOCKS = /<(p|h2|h3|h4|h5|h6|blockquote|figure)\b([^>]*)>([\s\S]*?)<\/\1>/giu;
+const BLOCKS = /<(p|h2|h3|h4|h5|h6|blockquote|figure|li)\b([^>]*)>([\s\S]*?)<\/\1>/giu;
 
 /** The inline elements a paragraph of this journal is made of. */
 const INLINE = /<(strong|b|em|i|a)\b([^>]*)>([\s\S]*?)<\/\1>/giu;
 
 /** The class the journal marks a question of an interview with — a heading, in everything but its name. */
 const QUESTION = 'wp-block-huma-question';
-
-/**
- * Containers the renderer puts inside a body that belong to the page and not to the article.
- *
- * `seealso-component` is « Sur le même thème »: other articles' headlines, each in a paragraph of its own, which
- * land in the middle of the prose unless the whole container goes. Nothing of the domain could hold them anyway: the
- * link names an article by a slug, which none of the service's routes takes.
- *
- * This is a list of what has been seen, not a rule about what exists. A body shaped in a way no capture has shown
- * will leak something, and the only thing that will say so is a reading of a new capture.
- */
-const ASIDES = ['seealso-component'] as const;
 
 /**
  * The named entities this renderer emits, and what each one stands for. Numeric entities are read by their code
@@ -86,7 +67,7 @@ const NAMED: Readonly<Record<string, string>> = Object.fromEntries([
  * « la suite<br>et la fin » dropped like the rest reads « la suiteet la fin », one word where the journal wrote two.
  * The journal writes a break in a standfirst and in a caption, and a closing paragraph wherever it sets two.
  */
-const BREAKS = /<br\b[^>]*>|<\/(?:p|div|li|h[1-6]|blockquote)>/giu;
+const BREAKS = /<(?:br|li)\b[^>]*>|<\/(?:p|div|li|h[1-6]|blockquote)>/giu;
 
 /**
  * Runs of blank that close up, which is every blank but the one the journal put there on purpose.
@@ -122,56 +103,81 @@ const plain = (markup: string): string =>
   );
 
 /**
- * The same markup with every element of a given class written anew by `rewrite`, from the whole element as it was —
- * the elements it nests included.
- *
- * A pattern cannot find where such an element ends: these containers hold other containers of the same tag, and a
- * non-greedy match closes on the first inner end tag. So the end is found by counting opens against closes, which is
- * the only way to take a whole element and not its first half.
+ * The place a body leaves for a block the service sends beside it, by the rank of that block:
+ * `<figure data-lh-block="0"></figure>`, empty.
  */
-const rewritten = (markup: string, className: string, rewrite: (element: string) => string): string => {
-  const opening = new RegExp(`<(\\w+)\\b[^>]*class="[^"]*\\b${className}\\b[^"]*"[^>]*>`, 'iu');
-  let text = markup;
-  let found = opening.exec(text);
-  while (found !== null) {
-    const tag = found[1] ?? 'div';
-    const edges = new RegExp(`<${tag}\\b[^>]*>|</${tag}>`, 'giu');
-    edges.lastIndex = found.index;
-    let depth = 0;
-    let end = text.length;
-    let edge = edges.exec(text);
-    while (edge !== null) {
-      depth += edge[0].startsWith('</') ? -1 : 1;
-      if (depth === 0) {
-        end = edge.index + edge[0].length;
-        break;
-      }
-      edge = edges.exec(text);
-    }
-    text = `${text.slice(0, found.index)} ${rewrite(text.slice(found.index, end))} ${text.slice(end)}`;
-    found = opening.exec(text);
-  }
-  return text;
-};
+const PLACES = /<figure\b[^>]*\bdata-lh-block="(\d+)"[^>]*>\s*<\/figure>/giu;
 
-/** The markup inside the first element of a given class within `element`, as written, or nothing. */
-const innerOf = (element: string, className: string): string =>
-  new RegExp(`<(\\w+)\\b[^>]*class="[^"]*\\b${className}\\b[^"]*"[^>]*>([\\s\\S]*?)</\\1>`, 'iu').exec(element)?.[2] ??
-  '';
+/** The kind of every node of a body's tree that is a block of its own, and the one of them set within a sentence. */
+const BLOCK_KIND = 'block:';
+const NOTE_KIND = 'block:footnote_ref';
 
 /**
- * The box a debate opens each speaker's first answer with — a portrait, a name, and what the speaker does — as the one
- * line the journal itself writes for every later answer: the name in bold, then the rest. Read as it stood, it was two
- * paragraphs of their own, a name and a job title set as prose between two answers; the portrait goes, a face the app
- * would lay beside no one else's.
+ * The blocks of a body's tree that a place of its text stands for, in the order of their ranks: every block node, as a
+ * reader meets them, but the mark of a note, which sits inside a sentence and is written there. Counted this way, the
+ * ranks were those of the text on each of 200 articles.
  */
-const SPEAKER = 'debater-component';
+const placedIn = (nodes: readonly unknown[]): readonly unknown[] =>
+  nodes.flatMap((node) => {
+    const read = REMOTE_NODE.safeParse(node);
+    if (!read.success || read.data.type === NOTE_KIND) {
+      return [];
+    }
+    return read.data.type.startsWith(BLOCK_KIND) ? [node] : placedIn(read.data.children ?? []);
+  });
 
-const speakerLine = (element: string): string => {
-  const name = innerOf(element, 'debater__name').trim();
-  const role = innerOf(element, 'debater__function').trim();
-  return name === '' ? '' : `<p><strong>${name}</strong>${role === '' ? '' : `, ${role}`}</p>`;
+/** Some words under the tag that makes them a heading, which with none in it is no block. */
+const headed = (words: string | null | undefined): string => `<h2>${words ?? ''}</h2>`;
+
+/**
+ * A block the service took out of a body, written back as the markup the rest of the body is made of.
+ *
+ * A speaker of a debate is the one line the journal itself writes for every later answer of theirs: the name in bold,
+ * then what they do; their portrait goes, a face the app would lay beside no one else's. A box is its title, as a
+ * heading, and its text after it. A picture set beside some text comes before that text, on a phone that has room for
+ * one of the two.
+ */
+const writtenBack = (block: RemoteBlock): string => {
+  switch (block.type) {
+    case 'block:debater': {
+      const trade = block.attrs.function ?? '';
+      return `<p><strong>${block.attrs.name}</strong>${trade === '' ? '' : `, ${trade}`}</p>`;
+    }
+    case 'block:encadre':
+      return `${headed(block.attrs.title)}${headed(block.attrs.subtitle)}${block.attrs.content_html}`;
+    case 'block:media_text': {
+      const { url, legend } = block.attrs.image ?? {};
+      return `<figure><img src="${url ?? ''}"><figcaption>${legend ?? ''}</figcaption></figure>${block.attrs.content_html}`;
+    }
+  }
 };
+
+/**
+ * A body with every block back in the place its text left for it. A block the wire's schema does not name leaves its
+ * place empty: « à lire aussi », another article's headline in the middle of this one — 128 of the 141 places of 200
+ * articles — a post of another network, and whatever the service invents next.
+ */
+const filled = (html: string, tree: readonly unknown[]): string => {
+  const placed = placedIn(tree);
+  return html.replace(PLACES, (whole, rank: string) => {
+    const block = REMOTE_BLOCK.safeParse(placed[Number(rank)]);
+    return block.success ? writtenBack(block.data) : '';
+  });
+};
+
+/** The mark of a note inside a sentence: `<sup data-lh-footnote-ref="1">1</sup>`, set against the word it is about. */
+const NOTE_MARKS = /<sup\b[^>]*\bdata-lh-footnote-ref="(\d+)"[^>]*>[\s\S]*?<\/sup>/giu;
+
+/**
+ * A body with its notes: each mark as the press sets one on a line that has no smaller figures, « Lisa (1) », and the
+ * notes after the text, under the same marks. « Le prénom a été modifié » is what a reader is owed about the person
+ * they have just read, and a mark without its note would be a stray figure at the end of a word.
+ */
+const annotated = (html: string, notes: readonly RemoteNote[]): string =>
+  [
+    html.replace(NOTE_MARKS, `${UNBREAKABLE}($1)`),
+    ...notes.map((note) => `<p>(${String(note.number)}) ${note.content_html}</p>`),
+  ].join('');
 
 const attribute = (attributes: string, name: string): string =>
   new RegExp(`${name}="([^"]*)"`, 'iu').exec(attributes)?.[1] ?? '';
@@ -291,11 +297,18 @@ const figureOf = (inner: string): BlockInput | null => {
   };
 };
 
+/** What an item of a list opens on: the dash French sets one off with, held to the item's first word. */
+const ITEM_MARK = `–${UNBREAKABLE}`;
+
+/**
+ * One element of a body as the block it is. An item of a list is a paragraph of its own, on its dash: a body holds two
+ * lists in 180 articles, and a block of their own would be a shape every screen draws for them.
+ */
 const blockOf = (tag: string, attributes: string, inner: string): BlockInput | null => {
   if (tag === 'figure') {
     return figureOf(inner);
   }
-  const heading = tag !== 'p' && tag !== 'blockquote';
+  const heading = tag.startsWith('h');
   const question = tag === 'p' && attribute(attributes, 'class').split(/\s+/u).includes(QUESTION);
   if (heading || question) {
     const text = plain(inner).trim();
@@ -305,21 +318,30 @@ const blockOf = (tag: string, attributes: string, inner: string): BlockInput | n
   if (spans.length === 0) {
     return null;
   }
+  if (tag === 'li') {
+    return { type: 'paragraph', spans: spansOf(`${ITEM_MARK}${inner}`) };
+  }
   return tag === 'blockquote' ? { type: 'quote', spans } : { type: 'paragraph', spans };
 };
 
 /**
+ * What the service sends beside the text of a body: the tree of the same body, which holds the blocks the text leaves
+ * places for, and its notes.
+ */
+export type Beside = Readonly<{ tree: readonly unknown[]; notes: readonly RemoteNote[] }>;
+
+/** A body that is its text and nothing else, which is what most are. */
+const NOTHING_BESIDE: Beside = { tree: [], notes: [] };
+
+/**
  * The blocks a body holds, in the order it holds them.
  *
- * The donation form is cut first and by position, not by pattern: it closes every article, so everything after it is
- * gone whatever it contains. Then the elements that carry no prose, then the prose itself. The result is parsed by
- * the contracts' own schema, which is what brands its text — nothing reaches a screen that a schema has not read.
+ * What the service took out of the text goes back first, then the elements that carry no prose go, then the prose
+ * itself is read. The result is parsed by the contracts' own schema, which is what brands its text — nothing reaches a
+ * screen that a schema has not read.
  */
-export const readProse = (html: string): readonly Block[] => {
-  const end = html.indexOf(DONATION);
-  const cut = (end < 0 ? html : html.slice(0, end)).replace(DROPPED, ' ');
-  const kept = ASIDES.reduce((text, className) => rewritten(text, className, () => ''), cut);
-  const body = rewritten(kept, SPEAKER, speakerLine);
+export const readProse = (html: string, beside: Beside = NOTHING_BESIDE): readonly Block[] => {
+  const body = annotated(filled(html, beside.tree), beside.notes).replace(DROPPED, ' ');
   const blocks: BlockInput[] = [];
   BLOCKS.lastIndex = 0;
   let found = BLOCKS.exec(body);
@@ -337,11 +359,10 @@ export const readProse = (html: string): readonly Block[] => {
 /**
  * The one line a short field of the service holds: a title, a standfirst, the caption under a picture.
  *
- * A body is not the only thing the service sends as markup — everything it sends is. Measured on one capture: every
- * standfirst arrives wrapped in the `<p class="chapo">` the journal's own stylesheet keys on, a hundred and six
- * apostrophes are written `&#8217;`, three hundred and sixty-nine spaces `&nbsp;`, and captions carry emphasis, a
- * superscript and the odd link. Put on a screen as they come, a title reads « L&#8217;été » and a standfirst opens
- * with a paragraph tag.
+ * A body is not the only thing the service sends as markup — everything it sends is. Its titles write their apostrophes
+ * `&#8217;` and the space before a colon `&nbsp;`, its standfirsts arrive in a paragraph of their own with their links
+ * and their emphasis, and its captions carry a break now and then. Put on a screen as they come, a title reads
+ * « L&#8217;été » and a standfirst opens with a paragraph tag.
  *
  * What comes back is a line and not a block, because a title is a line: the caller hands it to the schema of the item
  * it belongs to, and that schema is what brands it. Nothing here brands anything, so nothing here can reach a screen
@@ -349,28 +370,38 @@ export const readProse = (html: string): readonly Block[] => {
  */
 export const readPlain = (html: string): string => plain(html).trim();
 
-/** The mark a picture's credit follows, and the word the pictures of a body are credited with when it is not there. */
+/** The mark a picture's credit follows, and the word a caption credits a source with where it is not there. */
 const COPYRIGHT = '©';
 const SOURCED = /\s*\|\s*(source\s*:.*)$/iu;
 
 /**
+ * Who took a picture, behind the one mark a credit is set under, whatever stood before the name — the desk writes
+ * « ©©IMAGO », « © © ESA » and « @ Livia Saavedra » as readily as « ©AFP », or a name alone. The mark keeps its name on
+ * the same line as the name, and a mark with nothing after it credits no one, and is dropped with the nothing.
+ */
+const creditOf = (words: string): string => {
+  const who = words.replace(/^[\s©@]+/u, '').trim();
+  return who === '' ? '' : `${COPYRIGHT}${UNBREAKABLE}${who}`;
+};
+
+/** The credit of a picture, read from the line the service sends for it alone. */
+export const readCredit = (html: string): string => creditOf(readPlain(html));
+
+/**
  * What the journal writes under a picture, read as the two things it is: what the picture shows, and who took it.
  *
- * The service sends a caption and no credit, and the journal writes the credit into the caption: on 264 of the 287
- * captions of a capture, after the caption's last sentence and behind a « © » — « …Nations unies. ©DPA/ABACA » — and
- * behind « | Source : » under the pictures a body carries. Read apart, the credit can be set as what it is: quieter, and
- * never read as part of the sentence about the picture. The « © » keeps its name on the same line as the name.
+ * The service has a line for each, and the desk still writes the credit into the caption now and then, as it did for
+ * every picture before there were two: after the caption's last sentence and behind a « © » — « …Nations unies.
+ * ©DPA/ABACA » — or behind « | Source : ». Read apart, the credit can be set as what it is: quieter, and never read as
+ * part of the sentence about the picture.
  *
- * A caption with neither mark is all caption, and one with nothing but the mark all credit. A « © » with nothing after
- * it credits no one, and is dropped with the nothing.
+ * A caption with neither mark is all caption, and one with nothing but the mark all credit.
  */
 export const readLegend = (html: string): Readonly<{ caption: string; credit: string }> => {
   const line = readPlain(html);
   const at = line.lastIndexOf(COPYRIGHT);
   if (at >= 0) {
-    const caption = line.slice(0, at).replace(/[\s|–—-]+$/u, '');
-    const who = line.slice(at + COPYRIGHT.length).trim();
-    return { caption, credit: who === '' ? '' : `${COPYRIGHT}${UNBREAKABLE}${who}` };
+    return { caption: line.slice(0, at).replace(/[\s|©–—-]+$/u, ''), credit: creditOf(line.slice(at)) };
   }
   const sourced = SOURCED.exec(line);
   return sourced === null
@@ -383,15 +414,17 @@ export type ProseCode =
   | 'prose/markup-left'
   | 'prose/entity-left'
   | 'prose/aside-kept'
-  | 'prose/donation-kept'
   | 'prose/break-glued'
   | 'prose/edges-loose'
   | 'prose/speaker-split'
   | 'prose/figure-lost'
+  | 'prose/box-lost'
+  | 'prose/list-lost'
+  | 'prose/note-lost'
   | 'prose/nothing-read';
 
 /** A way of reading a body, which is what the judging below is handed rather than reaching for one. */
-export type ProseReader = (html: string) => readonly Block[];
+export type ProseReader = (html: string, beside: Beside) => readonly Block[];
 
 /** A way of reading a short field, handed in for the same reason. */
 export type PlainReader = (html: string) => string;
@@ -402,9 +435,6 @@ export type ProseReaders = Readonly<{ prose: ProseReader; plain: PlainReader }>;
 /** The words the aside of the sample carries, which belong to another article and must not survive the reading. */
 const ELSEWHERE = 'Le titre d’un autre article';
 
-/** The words the donation block of the sample carries, which belong to a form and must not survive the reading. */
-const APPEAL = 'Soutenez-nous';
-
 /**
  * The runs the second sentence of the body sample is set in, kept apart by nothing a screen draws — a line break
  * between two runs of emphasis, a blank between one of them and a link, the blank the link's words end on — which must
@@ -412,7 +442,7 @@ const APPEAL = 'Soutenez-nous';
  */
 const APART = ['Une seconde phrase.', 'Puis une autre', 'et un lien', 'pour finir.'] as const;
 
-/** Who the body sample's speaker box introduces, and what she does: one line of a debate, not two of prose. */
+/** Who the body sample's speaker block introduces, and what she does: one line of a debate, not two of prose. */
 const SPEAKER_NAME = 'Une intervenante';
 const SPEAKER_ROLE = 'directrice d’une association';
 
@@ -421,19 +451,45 @@ const FIGURE_PICTURE = 'https://www.humanite.fr/wp-content/uploads/2026/09/une-i
 const FIGURE_CAPTION = 'Une légende.';
 const FIGURE_CREDIT = 'Une agence';
 
+/** The box the body sample sets: what it is headed with, and what it says. */
+const BOX_TITLE = 'Signataires';
+const BOX_WORDS = 'Une association et un syndicat.';
+
+/** The items of the body sample's list, each of which must reach a screen on a line of its own. */
+const ITEMS = ['Un premier point', 'puis un second'] as const;
+
+/** The word the body sample's note is about, and what the note says of it. */
+const NOTED = 'Lisa';
+const NOTE = 'Le prénom a été modifié.';
+
 /**
- * A body shaped the way this journal shapes one, small enough to read at a glance: a sentence with a run of bold and
- * an entity, an aside holding another article's headline, a speaker box of a debate, a second sentence in runs, a
- * picture with its credit written into its caption, and the donation block that closes it.
+ * A body shaped the way this journal shapes one, small enough to read at a glance: a sentence with a run of bold, an
+ * entity and the mark of a note, a second sentence in runs, a list, and the places of four blocks, whose content comes
+ * beside it: another article's headline, a speaker of a debate, a picture with its credit written into its caption, and
+ * a box.
  */
 const SAMPLE = [
-  '<p>Un <strong>mot</strong> et une entit&eacute;.</p>',
-  `<div class="seealso-component"><div><p>${ELSEWHERE}</p></div></div>`,
-  `<div class="debater-component"><img class="avatar" src="https://www.humanite.fr/wp-content/uploads/2026/09/une-voix.jpg?w=150&amp;h=150&amp;crop=1" alt=""><div class="debater"><p class="debater__name">${SPEAKER_NAME}</p><p class="debater__function">${SPEAKER_ROLE}</p></div></div>`,
+  `<p>Un <strong>mot</strong> et une entit&eacute; de ${NOTED}<sup data-lh-footnote-ref="1">1</sup>.</p>`,
+  '<figure data-lh-block="0"></figure>\n<figure data-lh-block="1"></figure>',
   `<p><em>${APART[0]}</em><br><em>${APART[1]}</em> <a href="https://www.humanite.fr/">${APART[2]} </a>${APART[3]}</p>`,
-  `<figure class="wp-block-image"><img src="${FIGURE_PICTURE}" alt=""><figcaption>${FIGURE_CAPTION} ©${FIGURE_CREDIT}</figcaption></figure>`,
-  `<div id="form_don"><p>${APPEAL}</p></div>`,
+  `<ul class="wp-block-list"><li>${ITEMS[0]}</li><li><strong>${ITEMS[1].slice(0, 4)}</strong>${ITEMS[1].slice(4)}</li></ul>`,
+  '<figure data-lh-block="2"></figure><figure data-lh-block="3"></figure>',
 ].join('');
+
+/** What the service sends beside the sample: the tree its four blocks are in, one of them deeper than the rest. */
+const SAMPLE_BESIDE: Beside = {
+  tree: [
+    { type: 'p', children: [{ type: 'block:footnote_ref', attrs: { number: 1 } }] },
+    { type: 'block:related_article', attrs: { title: ELSEWHERE } },
+    { type: 'div', children: [{ type: 'block:debater', attrs: { name: SPEAKER_NAME, function: SPEAKER_ROLE } }] },
+    {
+      type: 'block:media_text',
+      attrs: { image: { url: FIGURE_PICTURE, legend: `${FIGURE_CAPTION} ©${FIGURE_CREDIT}` }, content_html: '' },
+    },
+    { type: 'block:encadre', attrs: { title: BOX_TITLE, subtitle: null, content_html: `<p>${BOX_WORDS}</p>` } },
+  ],
+  notes: [{ number: 1, content_html: NOTE }],
+};
 
 /** The words the short sample sets on either side of its line break, which must stay two and not run into one. */
 const BEFORE = 'la suite';
@@ -446,12 +502,12 @@ const AFTER = 'et la fin';
 const STANDFIRST = `\n\n<p class="chapo">Un <em>mot</em>&nbsp;: ${BEFORE}<br>${AFTER}.</p>\n`;
 
 /**
- * The things in what the judging reads that must not survive a reading.
+ * What must not survive a reading of the sample.
  *
- * Exported because a fixture has to be able to hand back a reading that kept one of them — word for word, or the
- * judging would not recognise it — and that is the only way to show the judging would have spoken.
+ * Exported because a fixture has to be able to hand back a reading that kept it — word for word, or the judging would
+ * not recognise it — and that is the only way to show the judging would have spoken.
  */
-export const THE_BODY = { elsewhere: ELSEWHERE, appeal: APPEAL } as const;
+export const THE_BODY = { elsewhere: ELSEWHERE } as const;
 
 /**
  * Whether a reading of the journal's markup leaves a screen nothing but text a reader should see.
@@ -471,7 +527,7 @@ export const THE_BODY = { elsewhere: ELSEWHERE, appeal: APPEAL } as const;
  * would name every fault at once and tell the reader which to fix last.
  */
 export const judgeProse = (read: ProseReaders): readonly Finding<ProseCode>[] => {
-  const blocks = read.prose(SAMPLE);
+  const blocks = read.prose(SAMPLE, SAMPLE_BESIDE);
   const line = read.plain(STANDFIRST);
   if (blocks.length === 0 || line === '') {
     return [
@@ -484,7 +540,8 @@ export const judgeProse = (read: ProseReaders): readonly Finding<ProseCode>[] =>
       },
     ];
   }
-  const words = [...blocks.map(textOf), line];
+  const lines = blocks.map(textOf);
+  const words = [...lines, line];
   const has = (test: (text: string) => boolean): boolean => words.some(test);
   const glued = [
     ...(line.includes(`${BEFORE} ${AFTER}`) ? [] : [`« ${BEFORE} » et « ${AFTER} »`]),
@@ -505,10 +562,7 @@ export const judgeProse = (read: ProseReaders): readonly Finding<ProseCode>[] =>
       ? [{ code: 'prose/entity-left' as const, says: 'une entité HTML n’a pas été résolue' }]
       : []),
     ...(has((text) => text.includes(ELSEWHERE))
-      ? [{ code: 'prose/aside-kept' as const, says: `« ${ELSEWHERE} » appartient à un encart, pas à l’article` }]
-      : []),
-    ...(has((text) => text.includes(APPEAL))
-      ? [{ code: 'prose/donation-kept' as const, says: `« ${APPEAL} » appartient au formulaire de don` }]
+      ? [{ code: 'prose/aside-kept' as const, says: `« ${ELSEWHERE} » est le titre d’un autre article` }]
       : []),
     ...(glued.length === 0
       ? []
@@ -527,5 +581,14 @@ export const judgeProse = (read: ProseReaders): readonly Finding<ProseCode>[] =>
             says: 'une image du journal n’a pas été rendue avec sa légende et son crédit',
           },
         ]),
+    ...(blocks.some((block) => block.type === 'heading' && block.text === BOX_TITLE) && lines.includes(BOX_WORDS)
+      ? []
+      : [{ code: 'prose/box-lost' as const, says: `l’encadré « ${BOX_TITLE} » n’a pas été rendu entier` }]),
+    ...(ITEMS.every((item) => lines.some((text) => text.endsWith(item)))
+      ? []
+      : [{ code: 'prose/list-lost' as const, says: 'les points d’une liste n’ont pas chacun leur ligne' }]),
+    ...(has((text) => text.includes(`${NOTED}${UNBREAKABLE}(1)`)) && has((text) => text.endsWith(NOTE))
+      ? []
+      : [{ code: 'prose/note-lost' as const, says: `la note sur « ${NOTED} » n’a pas suivi le texte` }]),
   ];
 };

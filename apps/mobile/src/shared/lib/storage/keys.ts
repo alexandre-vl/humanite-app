@@ -14,9 +14,8 @@ export const STORAGE_KEYS = {
   /** The newest item En continu showed the reader, which the next visit marks what came out after. */
   wireVisit: `wire-visit.${CONTENT_SOURCE}`,
   preferences: 'preferences',
-  /** Reading position only, never article text or audio. */
+  /** Where the reader left the recording they listened to last: its address and a second, never the audio. */
   listening: `listening.${CONTENT_SOURCE}`,
-  audioConsent: 'audio-consent',
   /**
    * Whether the reader turned the journal's alerts on, which the app reads at every start to resume them (ADR-0043).
    *
@@ -25,14 +24,19 @@ export const STORAGE_KEYS = {
    */
   alerts: 'alerts',
   /**
-   * The random identifier this install attests to the service as its device, kept for the life of the install.
+   * The random identifier an install attested as its device to the service the journal's app left in December 2026,
+   * and kept no longer: nothing asks for it now (ADR-0048).
    *
-   * It is not kept under a source: it names the phone to the journal's service, which a build reading the simulated
-   * corpus never opens, so the one build that writes it is the one that connects. Generated once and never again, so
-   * the service sees one steady device rather than a new one each launch. It is no secret — a random UUID, and the
-   * whole attestation it feeds is reconstructible from it and a key the app carries — so it sits here, not the keystore.
+   * It stays declared for the reason the token's old place below does: the app still erases it.
    */
-  deviceId: 'device-id',
+  deviceIdWas: 'device-id',
+  /**
+   * Whether the reader had agreed to send an article's text to the server that read it aloud, before the journal
+   * published its own recordings, and kept no longer: nothing is sent anywhere now (ADR-0044).
+   *
+   * It stays declared as the one above does, for the app to erase it.
+   */
+  audioConsentWas: 'audio-consent',
   /**
    * Where the reader's token was kept before the keystore, and is kept no longer.
    *
@@ -71,10 +75,10 @@ export type PlainKey = (typeof STORAGE_KEYS)[Exclude<keyof typeof STORAGE_KEYS, 
  * The names the app keeps in the phone's own keystore, which is not the same disk as the one above.
  *
  * Two names, and they are the only secrets the app holds: the token a connection earned, and the credentials that
- * reopen one when the service stops honouring the token — the connection lives two hours, and past that only a login
- * mints a new one (ADR-0042). Both are kept under their source for the reason the pages are: a token or a login
- * earned at the journal's service proves nothing to a build that reads the simulated corpus, and a phone that has run
- * both should not offer one to the other.
+ * reopen one when the service stops honouring the token — it lives three days, and past that a login earns the next
+ * (ADR-0042). Both are kept under their source for the reason the pages are: a token or a login earned at the
+ * journal's service proves nothing to a build that reads the simulated corpus, and a phone that has run both should
+ * not offer one to the other.
  */
 export const KEYCHAIN_KEYS = {
   readerToken: `reader-token.${CONTENT_SOURCE}`,

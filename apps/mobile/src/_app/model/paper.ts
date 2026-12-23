@@ -12,7 +12,7 @@ import { STORAGE_KEYS, storage } from '#lib/storage';
  *
  * It is wired here, once, rather than in the screen that signs a reader in, because a screen is not the only thing
  * that changes the reader. A reading the service refuses under a dead token makes the door forget that token with
- * nobody having pressed anything (ADR-0033, R9), and that left a subscriber's paid bodies in the cache — and on the
+ * nobody having pressed anything (ADR-0047, R9), and that left a subscriber's paid bodies in the cache — and on the
  * disk — of a phone whose session had ended. One place that watches the token covers every way it can move, and
  * covers the ways nobody has written yet.
  *

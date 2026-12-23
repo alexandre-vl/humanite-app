@@ -14,8 +14,8 @@
 /**
  * How long a request is given before it is let go: fifteen seconds.
  *
- * A section's list the service had to build took 4.4 to 6.1 seconds on eight cold reads out of thirteen in a capture,
- * so the limit leaves two and a half times the slowest thing the service was seen to do.
+ * The slowest of the 126 readings of a capture took 3.9 seconds, and one in two under 0.33 (2026-12-23), so the limit
+ * leaves nearly four times the slowest thing the service was seen to do.
  */
 export const DEADLINE = 15_000;
 

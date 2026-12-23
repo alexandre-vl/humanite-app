@@ -10,7 +10,7 @@ const define = fixtureFactory<PictureCode>();
  *
  * The judging is real and the ways of asking are not, for the reason given everywhere on this bench: handed the real
  * one, a judging can only say it is in order, and the package's own test already says that. Each broken way here is
- * one a hurried change could plausibly write — leave the address as the service listed it, route it through a
+ * one a hurried change could plausibly write — take the address as the service lists it, route it through a
  * resizing proxy, rebuild the query from the width alone — and each is caught by exactly one code.
  */
 const judged = (resize: Resize) => async (): Promise<readonly PictureCode[]> =>
@@ -23,7 +23,7 @@ export const PICTURE_FIXTURES = [
   define('picture/resizer', 'la façon dont l’app demande une image, à la largeur de sa place', [], judged(atWidth)),
   define(
     'picture/width-ignored',
-    'une demande qui garde la largeur que le service a choisie, quelle que soit la place',
+    'une demande qui prend l’adresse telle que le service la donne, quelle que soit la place',
     ['picture/width-ignored'],
     judged((address) => address),
   ),

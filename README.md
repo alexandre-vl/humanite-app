@@ -141,11 +141,11 @@ flowchart LR
   ([ADR-0021](docs/adr/0021-acces-au-contenu-par-une-seule-porte-et-requetes-par-entite.md),
   [ADR-0029](docs/adr/0029-une-build-de-service-sans-le-corpus-par-variantes.md)).
 - **Rien du service n'est cru sur parole.** Chaque réponse est relue item par item : ce que les contrats refusent coûte
-  l'item, nommé, et non la liste. Un corps d'article arrive en HTML WordPress de 45 à 76 ko, scripts et formulaire de
-  don compris ; il est relu en blocs typés avant de toucher une primitive. Une image est demandée à la largeur de la
+  l'item, nommé, et non la liste. Un corps d'article arrive en HTML WordPress ; il est relu en blocs typés avant de toucher une primitive. Une image est demandée à la largeur de la
   place qu'elle remplit.
 - **Un client borné** : chaque requête rend la main passé un délai fixe, chaque échec porte sa cause — réseau, délai,
-  statut, réponse illisible ([ADR-0033](docs/adr/0033-un-client-borne-honnete-et-porteur-du-jeton-de-l-abonne.md)).
+  statut, réponse illisible
+  ([ADR-0047](docs/adr/0047-le-nouveau-service-du-journal-lu-sous-le-jeton-de-l-abonne.md)).
 - **Feature-Sliced Design** vérifié par Steiger, graphe d'imports acyclique, routes hors de `src`
   ([ADR-0005](docs/adr/0005-architecture-fsd-avec-routes-hors-src-et-couche-app.md)) ; composants en cinq niveaux, dont
   seul le premier touche React Native et les bibliothèques natives
@@ -197,7 +197,7 @@ docs/app-actuelle/        l'app officielle 6.2.0, en 20 captures annotées
 
 **Sans rien construire** : la [dernière release](https://github.com/alexandre-vl/humanite-app/releases/latest) porte un
 APK Android signé et l'app pour le simulateur iOS. Elles lisent le service du journal ; un abonné peut y entrer ses
-identifiants, qui vont au journal et ne sont jamais gardés par l'app.
+identifiants, qui ne vont qu'aux comptes du journal et restent dans le trousseau du téléphone.
 
 **Sur iPhone** : installez [TestFlight](https://apps.apple.com/app/testflight/id899247664), puis ouvrez
 [le lien de la bêta](https://testflight.apple.com/join/uTZS495W) sur le téléphone. Ce que l'app envoie, et à qui :
@@ -210,9 +210,9 @@ pnpm verify           # tous les contrôles, dans l'ordre
 ```
 
 **L'app.** Sans source nommée, une build lit le corpus simulé ; `EXPO_PUBLIC_CONTENT_SOURCE=service` la met sur le
-service du journal. Rien d'autre n'est à fournir : l'identité que l'app présente au service est une clé publique de
-client, portée par le code, et chaque installation frappe sa propre attestation d'appareil
-([ADR-0040](docs/adr/0040-la-connexion-de-l-abonne-sous-la-cle-publique-du-client.md)).
+service du journal. Rien d'autre n'est à fournir : l'app se présente sous son propre nom, sans clé, et un abonné se
+connecte avec son compte du journal
+([ADR-0048](docs/adr/0048-l-abonne-se-connecte-au-compte-du-journal-chez-qiota.md)).
 
 - **iOS** : depuis `apps/mobile`, `pnpm exec expo run:ios` construit le dev client et l'ouvre dans le simulateur ;
   `pnpm exec expo start --dev-client` sert ensuite l'app.
@@ -243,11 +243,11 @@ Les commandes du dépôt, chacune avec son rôle, sont dans [AGENTS.md](AGENTS.m
 
 ## À faire
 
-- [ ] **Une clé de client à elle.** L'app se présente au service sous la clé publique du client officiel. Une clé
-      dédiée, demandée à l'éditeur, la remplacerait
-      ([ADR-0040](docs/adr/0040-la-connexion-de-l-abonne-sous-la-cle-publique-du-client.md)).
-- [ ] **Le reste du service de l'abonné.** Les routes `store/*` et `drm/*` restent à lire ; le kiosque, qui ouvre
-      aujourd'hui chaque numéro sur humanite.fr, pourrait alors les ouvrir dans l'app.
+- [ ] **Un numéro de client à elle.** La connexion présente à Qiota le numéro de l'app du journal. Un numéro dédié,
+      demandé à l'éditeur, le remplacerait
+      ([ADR-0048](docs/adr/0048-l-abonne-se-connecte-au-compte-du-journal-chez-qiota.md)).
+- [ ] **Le reste du nouveau service.** Le renouvellement d'un jeton et la lecture d'un numéro du kiosque n'ont pas
+      encore été relevés ; le kiosque ouvre aujourd'hui chaque numéro sur humanite.fr.
 - [ ] **Des budgets tenus sur de vrais téléphones**, en build de production, relevés dans le journal de la session qui
       les a pris.
 - [ ] **Expo SDK 58**, qui emportera le plugin de scène écrit pour iOS 27.

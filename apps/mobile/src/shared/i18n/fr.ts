@@ -37,7 +37,7 @@ export const FR = {
   'article.withheld.signedIn':
     'Votre compte est connecté, mais le service de l’app ne vous ouvre pas cet article. Si vous êtes abonné, le site vous le donne à lire.',
   'article.withheld.onSite': 'Lire sur humanite.fr',
-  'article.film': 'Regarder sur YouTube',
+  'article.film': 'Regarder la vidéo',
   'bookmark.title': 'Mes lectures',
   'bookmark.add': 'Ajouter à mes lectures',
   'bookmark.remove': 'Retirer de mes lectures',
@@ -73,21 +73,13 @@ export const FR = {
   'issue.count.one': '{count} article',
   'issue.count.many': '{count} articles',
   'issue.cover': 'Numéro du {date}\u00A0: {opener}. {count}.',
-  // Ce qu’une ligne d’En continu est au lecteur quand elle est parue depuis son dernier passage, dit après son titre
-  // à qui écoute l’écran ; l’œil le lit à la perle pleine.
   'listen.title': 'À l’écoute',
   'listen.eyebrow': 'LE JOURNAL À L’OREILLE',
   'listen.action': 'Écouter l’article',
+  'listen.length': '{minutes}\u00A0min',
   'listen.open': 'Ouvrir le lecteur audio',
-  'listen.generating': 'La suite se prépare',
-  'listen.voice': 'Estelle · Français',
-  'listen.remote': 'Voix de synthèse · Connexion nécessaire',
-  'listen.intro.title': 'Votre journal prend la parole.',
-  'listen.intro.body':
-    'Estelle lit cet article pour vous. Le texte et votre jeton de lecture sont transmis à notre serveur pour vérifier votre accès et préparer l’audio. Votre mot de passe reste sur votre téléphone.',
-  'listen.intro.action': 'Écouter avec Estelle',
-  'listen.preparing': 'Estelle prépare la lecture…',
-  'listen.reconnecting': 'Connexion interrompue. Reconnexion en cours…',
+  'listen.preparing': 'Chargement de l’enregistrement\u00A0…',
+  'listen.reconnecting': 'Connexion interrompue. Reconnexion en cours\u00A0…',
   'listen.playing': 'Lecture en cours',
   'listen.paused': 'Lecture en pause',
   'listen.ended': 'Vous avez écouté cet article.',
@@ -97,21 +89,19 @@ export const FR = {
   'listen.close': 'Arrêter et fermer le lecteur',
   'listen.collapse': 'Réduire le lecteur',
   'listen.retry': 'Réessayer',
-  'listen.error.speech':
-    'La lecture est momentanément indisponible. Vérifiez votre connexion puis réessayez. Votre position est conservée.',
-  'listen.passage': 'Passage {current} sur {total}',
-  'listen.progress': 'Avancement dans les passages',
-  'listen.previous': 'Passage précédent',
-  'listen.next': 'Passage suivant',
+  'listen.refused': 'Réservé aux abonnés',
+  'listen.refused.message': 'Le journal réserve l’écoute de ses articles à ses abonnés numériques.',
+  'listen.unavailable': 'Lecture indisponible',
+  'listen.unavailable.message': 'Vérifiez votre connexion puis réessayez. Votre position est conservée.',
+  'listen.progress': 'Avancement de la lecture',
   'listen.backward': 'Reculer de quinze secondes',
   'listen.forward': 'Avancer de quinze secondes',
   'listen.speed': 'Vitesse · {speed}×',
   'listen.changeSpeed': 'Changer la vitesse de lecture, actuellement {speed} fois',
   'listen.time': '{minutes}:{seconds}',
-  'listen.transcript': 'EN CE MOMENT',
-  'listen.words': '{words}',
   'listen.continue': 'La lecture continue pendant votre navigation.',
-  'listen.about': 'Pocket TTS · Kyutai',
+  // Ce qu’une ligne d’En continu est au lecteur quand elle est parue depuis son dernier passage, dit après son titre
+  // à qui écoute l’écran ; l’œil le lit à la perle pleine.
   'live.fresh': 'Nouveau',
   // La pastille d’Accueil qui mène au fil quand il tient ce qu’il n’a pas encore montré ; « au moins » quand tout ce
   // qu’il a lu jusque-là est neuf, et que la suite en tient peut-être davantage.

@@ -333,7 +333,7 @@ describe('ArticleReader', () => {
   });
 
   /**
-   * A film opens where it lives. The journal keeps its films on YouTube with no running time, and the app plays none
+   * A film opens where it lives. The journal keeps its films on YouTube or on Dailymotion, and the app plays none
    * itself: pressing the film hands its address up as a link out of the paper, which the screen opens.
    */
   it('ouvre le film d’une vidéo là où il vit, sans le jouer', async () => {

@@ -40,8 +40,8 @@ describe('linkDestinationOf', () => {
     }
   });
 
-  /** What the site said of a page before is answered at once: the article it named, or the page it said is none. */
-  it('décide sur-le-champ d’une page dont le site a déjà parlé', async () => {
+  /** What the service said of a page before is answered at once: the article it named, or the page it said is none. */
+  it('décide sur-le-champ d’une page dont le service a déjà parlé', async () => {
     const [first] = (await content.getFeed({})).items;
     if (first === undefined) {
       throw new Error('le corpus n’a servi aucun article à la une');

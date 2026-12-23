@@ -1,1 +1,1 @@
-export { createAudioSession } from './audio';
+export { openAudio } from './audio';

@@ -29,8 +29,8 @@ export const destinationOf = async (cache: QueryClient, address: string): Promis
 };
 
 /**
- * Where a link inside an article takes the reader: an article the app knows of, a page of the journal for the site to
- * name the piece behind, or the page itself.
+ * Where a link inside an article takes the reader: an article the app knows of, a page of the journal for the service
+ * to name the piece behind, or the page itself.
  */
 type LinkDestination = Destination | Readonly<{ kind: 'linked'; page: string }>;
 
@@ -38,11 +38,11 @@ type LinkDestination = Destination | Readonly<{ kind: 'linked'; page: string }>;
  * Where a link inside an article, pointing at `address`, takes the reader, decided at once (ADR-0046).
  *
  * A link to another of the journal's articles opens it in the reader, whenever it was published. An article the app
- * already knows of — from a list it has read, or from what the site said of the page before — opens as a card opens
- * it. A page of the journal nobody has spoken for yet opens the screen that asks the site, which stands in for the
+ * already knows of — from a list it has read, or from what the service said of the page before — opens as a card opens
+ * it. A page of the journal nobody has spoken for yet opens the screen that asks the service, which stands in for the
  * article from the touch: the reader sees the link take them somewhere before anyone has answered, and never waits in
  * front of a link that seems to do nothing. Everything else is opened where it lives — another site, and a page the
- * site has already said carries no piece.
+ * service has already said carries no piece.
  */
 export const linkDestinationOf = (cache: QueryClient, address: string): LinkDestination => {
   const page = journalPageOf(address);

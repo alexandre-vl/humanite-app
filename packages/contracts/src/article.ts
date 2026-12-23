@@ -5,14 +5,14 @@ import { DISPLAY_TEXT } from './display-text.ts';
 import { ACCESS, ARTICLE_FORMAT } from './enums.ts';
 import { ARTICLE_ID, ARTICLE_SLUG } from './ids.ts';
 import { PICTURE } from './picture.ts';
+import { SECONDS } from './recording.ts';
 
 /**
  * The illustration of an item: its picture, with the caption and the credit that go under it.
  *
  * The picture comes from either of the two sources a picture has. The caption and the credit are what the journal may
- * leave out: of the 375 items of a capture, 287 carry a caption and 88 none — columns and videos, nearly all. The
- * journal sends no credit of its own; it writes one into the caption, after its last sentence and behind a « © », on
- * 264 of the 287, and a reading sets it apart. A picture without words under it is still a picture.
+ * leave out: of the 400 newest items on 23/12/2026, 74 came without a caption and 89 without a credit — columns and
+ * videos, nearly all. A picture without words under it is still a picture.
  */
 export const HERO = z.object({
   picture: PICTURE,
@@ -28,46 +28,45 @@ export type Hero = z.infer<typeof HERO>;
  */
 export type HeroInput = z.input<typeof HERO>;
 
+/** The two houses the journal's films live in, each in the shapes the service links a film in. */
+const YOUTUBE = String.raw`(?:youtu\.be/|(?:www\.)?youtube\.com/(?:watch\?v=|shorts/))[\w-]{11}`;
+const DAILYMOTION = String.raw`(?:dai\.ly/|www\.dailymotion\.com/video/)[a-z\d]+`;
+
 /**
  * A film of the journal: where it plays.
  *
- * The journal puts its films on YouTube and links each video item to its own — 31 of 31 in a capture, in three
- * shapes: `youtu.be/<id>` on 28, `youtube.com/watch?v=<id>` and `youtube.com/shorts/<id>` — with no running time
- * anywhere. The app plays nothing itself: a film opens where it lives, which is what the official app does with it. An
- * address of any other shape is not a film of the journal, and names none.
+ * The journal moved its films from YouTube to Dailymotion in 2026 and links each video item to its own: of 143 films of
+ * a capture, 75 at `www.dailymotion.com/video/<id>`, 60 at `dai.ly/<id>` and 8 still at `youtu.be/<id>`. The two other
+ * shapes of YouTube are the ones its older films were linked in. The app plays nothing itself: a film opens where it
+ * lives. An address of any other shape is not a film of the journal, and names none.
  */
 export const FILM = z.object({
-  url: z.url().regex(/^https:\/\/(?:youtu\.be\/|(?:www\.)?youtube\.com\/(?:watch\?v=|shorts\/))[\w-]{11}(?:[?&].*)?$/u),
+  url: z.url().regex(new RegExp(`^https://(?:${YOUTUBE}|${DAILYMOTION})(?:[?&].*)?$`, 'u')),
 });
 
 /**
  * An item as a feed shows it: everything but the body.
  *
- * No field carries a length or a count. Measured on 375 items the journal's service answered, a title of fifty to a
- * hundred and forty signs misses sixteen per cent of them, in both directions, and a standfirst of a hundred and fifty
- * to three hundred misses forty-eight per cent, some having none: a bound half the real items break is not a rule, it
+ * No field carries a length or a count. Measured on 375 items of the journal, a title of fifty to a hundred and forty
+ * signs misses sixteen per cent of them, in both directions, and a standfirst of a hundred and fifty to three hundred
+ * misses forty-eight per cent, some having none: a bound half the real items break is not a rule, it
  * is a way of losing articles. The corpus, which is written and so can be held to bounds, is held to them where it is
  * written — `packages/mock-content/src/validate.ts`.
  *
- * It holds what the service says of every item, and nothing it says of none. Where an item ran is not here: the
- * service names no section on any item, on any route, so a screen that printed one would print it for the items of a
- * section's own list and for nothing else. Nor is a flag for what the desk picked out: the service sends one on every
- * item, and it was set on none of 514.
+ * It holds what a screen of the app prints, and nothing the service sends beside it that none does. Where an item ran
+ * is not here: the service names the sections of every item since December 2026, and no screen has a place for one.
  *
- * `byline` is who signed the piece, written out as the journal writes it — one name, or `La rédaction` — with nobody
- * behind it to look up.
+ * `byline` is who signed the piece, written out as the journal writes it — one name, several, or `La rédaction` — with
+ * nobody behind it to look up.
  *
  * `standfirst` and `excerpt` are two things and were one. The standfirst is the sentence the journal wrote to stand
- * under the headline, and it is absent from an item filed without one — two columns in three. The excerpt is the
- * opening of the body, which the service sends beside it and which a card may print where there is no standfirst,
- * a card having no body under it to repeat.
+ * under the headline, and it is absent from an item filed without one. The excerpt is the line the service prints in a
+ * list, which a card may print where there is no standfirst, a card having no body under it to repeat.
  *
- * They were one field holding whichever of the two the service had sent, and that cost a reader the head of the
- * article they were opening. A list sends both; an article sends the standfirst alone, its body carrying the rest. So
- * an article filed without a standfirst arrived with its head one sentence shorter than the head already on screen —
- * measured on the journal's service on 24/09/2026, 8 items of 33, and 6 of the 10 answers to a search — and the page
- * a reader was reading lost nine lines and everything under them jumped up. Kept apart, the head prints the standfirst
- * and only ever the standfirst, so what opens is what stays.
+ * They were one field holding whichever of the two a source had sent, and that cost a reader the head of the article
+ * they were opening: a list that sent an excerpt where the article had no standfirst drew a head one sentence taller
+ * than the article's own, and the page a reader was reading lost nine lines and everything under them jumped up. Kept
+ * apart, the head prints the standfirst and only ever the standfirst, so what opens is what stays.
  *
  * `slug` is the name the journal's site gives the article in its address. Nothing prints it: it is how an alert of
  * the journal, which points at that address, finds the article among those the app has read (ADR-0043). The corpus
@@ -94,10 +93,9 @@ export type SummaryInput = z.input<typeof ARTICLE_SUMMARY>;
  * A block of an article body.
  *
  * A picture set inside a body is the same thing as the picture over it — a picture of either source, the words the
- * journal writes under it and the credit it writes into them — and has the same shape, so one figure draws both.
+ * journal writes under it and who took it — and has the same shape, so one figure draws both.
  *
- * A quote is its words and nothing else: the journal sets a quotation apart and names no one under it, and the
- * body it sends carries no card pointing at another of its articles — so no block does either.
+ * A quote is its words and nothing else: the journal sets a quotation apart and names no one under it.
  */
 export const BLOCK = z.discriminatedUnion('type', [
   z.object({ type: z.literal('paragraph'), spans: z.array(SPAN) }),
@@ -122,16 +120,22 @@ export type BlockInput = z.input<typeof BLOCK>;
  * that: it shows what it was given and says why the rest is not there, and it never reads what came with a body the
  * source said this reader may not have.
  *
- * An open body may be empty. A video the journal publishes carries no prose at all — its whole body, read, is the
- * donation form that closes every article — and a body that required one block would refuse to open the video.
+ * An open body may be empty. A video the journal publishes carries no prose at all, and a body that required one block
+ * would refuse to open the video.
  */
 const BODY = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('open'), blocks: z.array(BLOCK) }),
   z.object({ kind: z.literal('withheld') }),
 ]);
 
-/** An item with what the reader is given of its body, as the reader opens it. */
-export const ARTICLE = ARTICLE_SUMMARY.extend({ body: BODY });
+/**
+ * An item with what the reader is given of its body, as the reader opens it.
+ *
+ * `audioSeconds` is how long the recording the journal made of it lasts, and is absent from an article it made none of.
+ * It is on the article and not on its summary, because only the article offers to be listened to. Where the recording
+ * is, is another question, which the source answers to a reader who has the right to it: `ContentApi.getRecording`.
+ */
+export const ARTICLE = ARTICLE_SUMMARY.extend({ body: BODY, audioSeconds: SECONDS.optional() });
 export type Article = z.infer<typeof ARTICLE>;
 
 /**

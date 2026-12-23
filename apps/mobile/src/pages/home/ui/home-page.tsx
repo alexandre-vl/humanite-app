@@ -87,8 +87,7 @@ export function HomePage(): ReactNode {
   const sections = useSections();
   // The wire's own run, under the key the wire reads it by: one reading for both screens, and what it holds that the
   // wire has not shown the reader is said on the front, which is where a reader opens the paper.
-  const ids = useMemo(() => sections.map((section) => section.id), [sections]);
-  const unseen = useUnseen(useArticleStream(ids).items);
+  const unseen = useUnseen(useArticleStream().items);
   const [at, setAt] = useState(0);
   // Held between renders because the band measures its labels: handed a new row of items, it takes every label's
   // frame again, and a row rebuilt on every render would have it measuring for ever.

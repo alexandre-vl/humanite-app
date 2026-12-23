@@ -45,12 +45,8 @@ test('the first hour after the clocks go forward is read on the new offset', () 
 
 test('a stamp of any other shape names nothing', () => {
   expect(instantAt('hier matin')).toBeNull();
-});
-
-/** The journal's own service writes the same clock in two more hands: with a `T` on its lists, a space on its front. */
-test('a stamp of the journal is read in either of the two hands its service writes it in', () => {
-  expect(instantAt('2026-09-21T07:00:00')).toBe('2026-09-21T05:00:00.000Z');
-  expect(instantAt('2026-09-21 19:21:24')).toBe('2026-09-21T17:21:24.000Z');
+  // An hour that names its zone is an instant already, and read as a stamp would be moved by the newsroom's offset.
+  expect(instantAt('2026-12-23T11:01:43+00:00')).toBeNull();
 });
 
 /** The calendar would roll these into other days rather than refuse them, which is the one thing a reading must not. */
@@ -62,7 +58,7 @@ test('a stamp whose fields are out of range names nothing, rather than a day nob
 
 /** One clock, read the same way whichever reading asks: the instant a stamp names reads back as that stamp. */
 test('the newsroom clock reads back an instant as the stamp it was named by', () => {
-  const instant = instantAt('2026-09-12 23:45:10');
+  const instant = instantAt('2026-09-12 23:45');
   expect(instant).not.toBeNull();
   expect(clockAt(Date.parse(instant ?? ''))).toEqual({
     year: 2026,
@@ -70,7 +66,7 @@ test('the newsroom clock reads back an instant as the stamp it was named by', ()
     day: 12,
     hour: 23,
     minute: 45,
-    second: 10,
+    second: 0,
   });
   expect(instant === null ? null : issueIdAt(instant)).toBe('2026-09-12');
 });

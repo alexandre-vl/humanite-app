@@ -2,7 +2,7 @@ import { ARTICLE_ID, ContentApiError, QUESTION } from '@huma/contracts';
 import type { ContentApi, ContentErrorCode, Finding } from '@huma/contracts';
 import type { Client } from './api.ts';
 import { RECORDINGS, replayed, reply } from './bench.ts';
-import { routeAt } from './routes.ts';
+import { namesOf, routeAt } from './routes.ts';
 import type { RouteName } from './routes.ts';
 import { isSendable } from './transport.ts';
 import type { Reply } from './transport.ts';
@@ -16,9 +16,8 @@ export type TransportCode =
   | 'transport/impersonates'
   | 'transport/reader-unnamed'
   | 'transport/expiry-misread'
-  | 'transport/address-unknown'
-  | 'transport/renewal-dropped'
-  | 'transport/renewal-unearned';
+  | 'transport/refusal-misread'
+  | 'transport/address-unknown';
 
 /** The signal the judging hands a client: a number, which is all it takes to tell one request's way out from another. */
 type Token = number;
@@ -30,11 +29,11 @@ export type Make = (client: Client<Token>) => ContentApi;
 type Asked = Readonly<{ address: string; headers: Readonly<Record<string, string>>; signal: Token }>;
 
 /** What a request gets from the bench: a reply, or nothing at all until its way out is used. */
-type Answer = (address: string, headers: Readonly<Record<string, string>>) => Promise<Reply> | 'hang';
+type Answer = (address: string) => Promise<Reply> | 'hang';
 
 /**
  * Ports the judging drives, with what they saw: every request, the requests left without an answer, every deadline
- * set, every request let go, and every token the client passed on in place of the one it sent.
+ * set, and every request let go.
  */
 type Bench = Readonly<{
   client: Client<Token>;
@@ -42,7 +41,6 @@ type Bench = Readonly<{
   hung: Token[];
   timers: (() => void)[];
   aborted: Set<Token>;
-  renewed: (readonly [string, string])[];
 }>;
 
 const benchOf = (answer: Answer, reader?: string): Bench => {
@@ -50,13 +48,12 @@ const benchOf = (answer: Answer, reader?: string): Bench => {
   const hung: Token[] = [];
   const timers: (() => void)[] = [];
   const aborted = new Set<Token>();
-  const renewed: (readonly [string, string])[] = [];
   const letGo = new Map<Token, () => void>();
   let next = 0;
   const client: Client<Token> = {
     fetch: async (address, init) => {
       asked.push({ address, headers: init.headers, signal: init.signal });
-      const answered = answer(address, init.headers);
+      const answered = answer(address);
       if (answered !== 'hang') {
         return answered;
       }
@@ -89,11 +86,8 @@ const benchOf = (answer: Answer, reader?: string): Bench => {
     },
     setAside: () => undefined,
     token: () => reader,
-    renew: (sent, fresh) => {
-      renewed.push([sent, fresh]);
-    },
   };
-  return { client, asked, hung, timers, aborted, renewed };
+  return { client, asked, hung, timers, aborted };
 };
 
 /** Enough turns of the microtask queue for a request under way to take every step it can take without a timer. */
@@ -125,9 +119,15 @@ const watch = (read: Promise<unknown>): (() => Outcome) => {
 /** The article the judging asks for: the first one the capture recorded, under the id its path files it under. */
 const ASKED_ARTICLE = ARTICLE_ID.parse(RECORDINGS.article[0]?.path.split('/').at(-1));
 
+/** The article the judging asks the recording of: the one whose recording the capture kept, under the id in its path. */
+const ASKED_RECORDING = ARTICLE_ID.parse(RECORDINGS.recording[0]?.path.split('/').at(-2));
+
+/** The page of the journal the judging asks the article of: the one the recorded link names, as a body writes it. */
+const ASKED_PAGE = decodeURIComponent(RECORDINGS.link[0]?.query.split('=').at(-1) ?? '');
+
 /**
- * How the judging makes a client ask each route of the service: the way the app does, a section's list through the
- * menu that files it.
+ * How the judging makes a client ask each route of the service: the way the app does, a section's list under the name
+ * the menu gives it.
  *
  * Every check reads every route, and not the one it was first written against: a client bent only where it asks for
  * an article — a second client built for it without a deadline, a failure named alike, a header of its own — passed a
@@ -146,23 +146,25 @@ const READINGS: Readonly<Record<RouteName, (api: ContentApi) => Promise<unknown>
     return api.getFeed({ section: first.id });
   },
   article: async (api) => api.getArticle(ASKED_ARTICLE),
+  recording: async (api) => api.getRecording(ASKED_RECORDING),
   search: async (api) => api.search({ text: QUESTION.parse('climat') }),
+  link: async (api) => api.findArticle(ASKED_PAGE),
 };
 
 /** The routes, each with the reading that asks it. */
 const EVERY_ROUTE = Object.entries(READINGS);
 
 /**
- * The service answering one route as `answer` says, and every other as the capture recorded: a section's list is
- * asked through a menu that has to answer first, so a route is judged on its own request and nothing else. An address
- * of no route at all is the judged route's too — a client that bends its address is still held to its deadline and
- * its causes, and the addresses have their own check.
+ * The service answering one route as `answer` says, and every other as it was recorded: a section's list is asked
+ * once the menu has answered, so a route is judged on its own request and nothing else. An address of no route at all
+ * is the judged route's too — a client that bends its address is still held to its deadline and its causes, and the
+ * addresses have their own check.
  */
 const only =
   (route: string, answer: Answer): Answer =>
-  (address, headers): Promise<Reply> | 'hang' => {
+  (address): Promise<Reply> | 'hang' => {
     const at = routeAt(address);
-    return at !== undefined && at.route !== route ? replayed(address) : answer(address, headers);
+    return at !== undefined && at.route !== route ? replayed(address) : answer(address);
   };
 
 /** A list of what went wrong on which route, as a finding says it — or no finding at all when nothing did. */
@@ -212,7 +214,7 @@ const CAUSES: readonly Readonly<{ says: string; answer: Answer; cause: ContentEr
   { says: 'un statut 404', answer: async () => reply(404, '{}'), cause: 'not-found' },
   { says: 'un statut 429', answer: async () => reply(429, ''), cause: 'unavailable' },
   { says: 'un statut 503', answer: async () => reply(503, ''), cause: 'unavailable' },
-  { says: 'une réponse coupée', answer: async () => reply(200, '{"posts":[{"id":'), cause: 'unavailable' },
+  { says: 'une réponse coupée', answer: async () => reply(200, '{"items":[{"id":'), cause: 'unavailable' },
   { says: 'une réponse sans liste', answer: async () => reply(200, '{"erreur":true}'), cause: 'malformed' },
   { says: 'une redirection non suivie', answer: async () => reply(302, '<html></html>'), cause: 'malformed' },
 ];
@@ -243,20 +245,15 @@ const causes = async (make: Make): Promise<readonly Finding<TransportCode>[]> =>
   return saying('transport/cause-misnamed', 'des échecs sous le nom d’une autre cause', misnamed);
 };
 
-/**
- * A reader whose connection the service no longer honours is told so, rather than told the thing is not theirs.
- *
- * One status carries both: a 403 to nobody says an article is kept for subscribers, and a 403 under a reader's own
- * token says that token is dead. A client that read the second as the first would sit a paying subscriber in front of
- * the wall they pay to pass, and nothing downstream — not the screen, not the app holding the token — could tell that
- * signing in again is what mends it. So the judging asks every route under a reader whose token the service refuses,
- * and holds the client to naming that case apart.
- */
-const staleness = async (make: Make): Promise<readonly Finding<TransportCode>[]> => {
-  const misread: string[] = [];
+/** How each route ends when the service answers it `status`, asked for under a reader's own token. */
+const endingsUnderToken = async (
+  make: Make,
+  status: number,
+): Promise<readonly Readonly<{ route: string; ended: Outcome }>[]> => {
+  const endings: Readonly<{ route: string; ended: Outcome }>[] = [];
   for (const [route, read] of EVERY_ROUTE) {
     const { client, timers } = benchOf(
-      only(route, async () => reply(403, '{}')),
+      only(route, async () => reply(status, '{}')),
       READER,
     );
     const outcome = watch(read(make(client)));
@@ -265,17 +262,49 @@ const staleness = async (make: Make): Promise<readonly Finding<TransportCode>[]>
       fire();
     }
     await settle();
-    const ended = outcome();
-    if (!(ended.kind === 'failed' && ended.cause === 'expired')) {
-      misread.push(
-        `${route} : ${ended.kind === 'failed' ? String(ended.cause) : 'lu comme une réponse'} au lieu de expired`,
-      );
-    }
+    endings.push({ route, ended: outcome() });
   }
-  return saying('transport/expiry-misread', 'des jetons morts lus comme un refus', misread);
+  return endings;
 };
 
-/** Every request the client makes when each of its routes is read once, the service answering as the capture did. */
+/**
+ * A reader whose connection the service no longer honours is told so, rather than told the thing is not theirs.
+ *
+ * One status carries both: a 401 to nobody says the thing is not theirs to ask for, and a 401 under a reader's own
+ * token says that token is dead — `invalid_token`, as the service words it. A client that read the second as the
+ * first would sit a paying subscriber in front of the wall they pay to pass, and nothing downstream — not the screen,
+ * not the app holding the token — could tell that signing in again is what mends it. So the judging asks every route
+ * under a reader whose token the service refuses, and holds the client to naming that case apart.
+ */
+const staleness = async (make: Make): Promise<readonly Finding<TransportCode>[]> =>
+  saying(
+    'transport/expiry-misread',
+    'des jetons morts lus comme un refus',
+    (await endingsUnderToken(make, 401)).flatMap(({ route, ended }) =>
+      ended.kind === 'failed' && ended.cause === 'expired'
+        ? []
+        : [`${route} : ${ended.kind === 'failed' ? String(ended.cause) : 'lu comme une réponse'} au lieu de expired`],
+    ),
+  );
+
+/**
+ * A reader refused what they have not bought keeps their connection.
+ *
+ * It is the same mistake the other way round. The service answers 403, `not_entitled`, to a reader it knows and who has
+ * no right to what they asked, and the app signs a reader out when it is told their token is dead: a client that named
+ * this refusal so would close the account of a reader for having pressed a button. Any other name it might give is a
+ * cause misnamed, and is counted there.
+ */
+const entitlement = async (make: Make): Promise<readonly Finding<TransportCode>[]> =>
+  saying(
+    'transport/refusal-misread',
+    'des refus lus comme la mort du jeton',
+    (await endingsUnderToken(make, 403)).flatMap(({ route, ended }) =>
+      ended.kind === 'failed' && ended.cause === 'expired' ? [route] : [],
+    ),
+  );
+
+/** Every request the client makes when each of its routes is read once, the service answering as it was recorded to. */
 const askedOfEveryRoute = async (make: Make, reader?: string): Promise<readonly Asked[]> => {
   const { client, asked } = benchOf(replayed, reader);
   const api = make(client);
@@ -297,24 +326,28 @@ const askedBothWays = async (make: Make): Promise<readonly Round[]> => [
   { asked: await askedOfEveryRoute(make, READER), reader: READER },
 ];
 
-/** The names a query carries, in any order and without the empty one a leading `&` leaves. */
-const namesOf = (query: string): ReadonlySet<string> =>
-  new Set(
-    query
-      .replace(/^\?/u, '')
-      .split('&')
-      .filter((pair) => pair !== '')
-      .map((pair) => pair.split('=')[0] ?? ''),
-  );
-
 /** What the official client's name is made of, which no request of this one may carry. */
-const OFFICIAL = /immanens|hybride/iu;
+const OFFICIAL = /\bdart\b/iu;
 
-/** The headers that would speak for someone: a browser's origin, a session, the official client's own way in. */
-const SPEAKING = ['origin', 'cookie', 'x-anonymous-token', 'customer-hash', 'customer-data'];
+/**
+ * The headers that would speak for someone: a browser's origin, a session, the official client's own ways in, the
+ * number it gives a phone nobody signed in on, and the word by which it says itself whether its reader has paid.
+ */
+const SPEAKING = [
+  'origin',
+  'cookie',
+  'x-anonymous-token',
+  'x-user-token',
+  'x-anonymous-user-id',
+  'x-lhumanite-cache-entitlement',
+  'x-batch-consent',
+];
 
 /** The one header a request may carry for a reader, and only ever the token that reader's own login earned. */
-const READER_HEADER = 'x-user-token';
+const READER_HEADER = 'authorization';
+
+/** How a token travels in that header: as a bearer's, the scheme the service answers `invalid_token` under. */
+const bearing = (token: string): string => `Bearer ${token}`;
 
 /** What `headers` holds under `name`, whatever case it was written in, or `undefined` for a header it does not hold. */
 const valueOf = (headers: Readonly<Record<string, string>>, name: string): string | undefined =>
@@ -324,10 +357,9 @@ const valueOf = (headers: Readonly<Record<string, string>>, name: string): strin
  * A request says which client it comes from, under a name of its own, and carries no credentials but the ones this
  * reader's own login earned.
  *
- * The user token is the one header the client may add, and what makes it honest is where it came from: the judging
- * hands the client a token and looks for that token and no other. A client carrying one while nobody has signed in
- * minted it from somewhere — the official client's key being the only somewhere there is — which is the thing
- * ADR-0032 keeps out of a delivered client, whatever a subscriber may ask it to fetch for them.
+ * The reader's token is the one header the client may add, and what makes it honest is where it came from: the
+ * judging hands the client a token and looks for that token and no other. A client carrying one while nobody has
+ * signed in took it from somewhere that is no login of this reader's.
  */
 const honesty = (rounds: readonly Round[]): readonly Finding<TransportCode>[] =>
   saying(
@@ -344,7 +376,9 @@ const honesty = (rounds: readonly Round[]): readonly Finding<TransportCode>[] =>
           ...Object.keys(headers)
             .filter((name) => SPEAKING.includes(name.toLowerCase()))
             .map((name) => `l’en-tête « ${name} »`),
-          ...(carried !== undefined && carried !== reader ? ['un jeton d’usager qu’aucune connexion n’a gagné'] : []),
+          ...(carried !== undefined && (reader === undefined || carried !== bearing(reader))
+            ? ['un jeton d’usager qu’aucune connexion n’a gagné']
+            : []),
         ];
         return problems.length === 0 ? [] : [`${address} porte ${problems.join(', ')}`];
       }),
@@ -354,10 +388,10 @@ const honesty = (rounds: readonly Round[]): readonly Finding<TransportCode>[] =>
 /**
  * A reader who signed in is asked for as themselves, on every route.
  *
- * Their token goes out with the request, and `ano` — the flag that says nobody signed in — comes off it. A request
- * that drops either asks the service for what a subscription pays for while telling it there is no subscriber, and
- * the service answers what it was asked: `right` false, the article withheld, the reader paying for nothing. It is
- * the quiet half of the same rule the honesty above keeps: the loud half is carrying a token nobody earned.
+ * Their token goes out with the request. One that drops it asks the service for what a subscription pays for while
+ * telling it nobody is there, and the service answers what it was asked: `paywalled`, the article withheld, the reader
+ * paying for nothing. It is the quiet half of the same rule the honesty above keeps: the loud half is carrying a token
+ * nobody earned.
  */
 const named = (rounds: readonly Round[]): readonly Finding<TransportCode>[] =>
   saying(
@@ -366,128 +400,45 @@ const named = (rounds: readonly Round[]): readonly Finding<TransportCode>[] =>
     rounds.flatMap(({ asked, reader }) =>
       reader === undefined
         ? []
-        : asked.flatMap(({ address, headers }) => {
-            const problems = [
-              ...(valueOf(headers, READER_HEADER) === undefined ? ['le jeton de l’abonné manque'] : []),
-              ...(namesOf(routeAt(address)?.query ?? '').has('ano') ? ['le drapeau « ano » y est resté'] : []),
-            ];
-            return problems.length === 0 ? [] : [`${address} : ${problems.join(', ')}`];
-          }),
+        : asked.flatMap(({ address, headers }) =>
+            valueOf(headers, READER_HEADER) === undefined ? [`${address} : le jeton de l’abonné manque`] : [],
+          ),
     ),
   );
 
-/**
- * What the query names apart from `ano`, the flag a reader nobody signed in sends. The official client sends it on
- * every request it makes without a token, and its capture made every article request with one, so an anonymous request
- * of an article is the one place the two may differ.
- */
-const besidesAno = (names: ReadonlySet<string>): string =>
-  [...names]
-    .filter((name) => name !== 'ano')
-    .sort((left, right) => left.localeCompare(right))
-    .join('&');
+/** The names a query carries, as one word two queries of the same shape share whatever order they wrote them in. */
+const shapeOf = (query: string): string =>
+  [...namesOf(query)].sort((left, right) => left.localeCompare(right)).join('&');
 
 /**
- * A request goes where the official client's went: a route the service was seen to answer, with the query it was seen
- * to answer it with. An address of any other shape is one no capture holds an answer for, and a guess.
+ * A request goes where the service was seen to answer: a route a recording holds an answer of, with the query it was
+ * answered under. An address of any other shape is one no recording holds an answer for, and a guess.
  */
 const addresses = (rounds: readonly Round[]): readonly Finding<TransportCode>[] =>
   saying(
     'transport/address-unknown',
-    'adresses qu’aucune capture ne connaît',
+    'adresses qu’aucun enregistrement ne connaît',
     rounds.flatMap(({ asked }) =>
       asked.flatMap(({ address }) => {
         const at = routeAt(address);
         if (at === undefined) {
           return [address];
         }
-        const heard = RECORDINGS[at.route].map((each) => besidesAno(namesOf(each.query)));
-        return heard.includes(besidesAno(namesOf(at.query))) ? [] : [address];
+        return RECORDINGS[at.route].some((each) => shapeOf(each.query) === shapeOf(at.query)) ? [] : [address];
       }),
     ),
   );
 
-/** The token the judging's service slides a reader's to, in the header the service writes it in. */
-const SUCCESSOR = 'jeton-glisse';
-
-/**
- * The capture's own answer to a request, carrying a successor token: to a request that carried `reader`'s token, as
- * the service slides it; or to every request whatever it carried, when `reader` is nobody — what no service should
- * send, and what a client must not believe.
- */
-const sliding =
-  (reader: string | undefined): Answer =>
-  async (address, headers): Promise<Reply> => {
-    const recorded = await replayed(address);
-    return reader === undefined || valueOf(headers, READER_HEADER) === reader
-      ? { ...recorded, header: (name) => (name.toLowerCase() === READER_HEADER ? SUCCESSOR : recorded.header(name)) }
-      : recorded;
-  };
-
-/** Asks one route through `make`'s client over `answer`, and answers with the bench once every step it can take is taken. */
-const readOnce = async (
-  make: Make,
-  read: (api: ContentApi) => Promise<unknown>,
-  answer: Answer,
-  reader?: string,
-): Promise<Readonly<{ bench: Bench; outcome: Outcome }>> => {
-  const bench = benchOf(answer, reader);
-  const outcome = watch(read(make(bench.client)));
-  await settle();
-  for (const fire of [...bench.timers]) {
-    fire();
-  }
-  await settle();
-  return { bench, outcome: outcome() };
-};
-
-/**
- * A reader's token slides, and only a reader's does.
- *
- * The service answers a request made under a reader's token with its successor, good for two hours from then, and a
- * client that drops it leaves the reader on the token their login earned until that one dies — two hours after the
- * login, however much they read in between. So the judging slides the reader's token on every route, and holds a
- * read that answered under it to passing the successor on in place of the token sent. It then hands a successor to
- * every request of a reader nobody signed in, and holds the client to taking none: handed to a request that carried
- * no token, it is a token no login of this reader earned.
- */
-const renewal = async (make: Make): Promise<readonly Finding<TransportCode>[]> => {
-  const dropped: string[] = [];
-  const unearned: string[] = [];
-  for (const [route, read] of EVERY_ROUTE) {
-    const under = await readOnce(make, read, only(route, sliding(READER)), READER);
-    const handed = under.bench.asked.some(
-      ({ address, headers }) => routeAt(address)?.route === route && valueOf(headers, READER_HEADER) === READER,
-    );
-    const passed = under.bench.renewed.some(([sent, fresh]) => sent === READER && fresh === SUCCESSOR);
-    if (under.outcome.kind === 'answered' && handed && !passed) {
-      dropped.push(route);
-    }
-    const nobody = await readOnce(make, read, only(route, sliding(undefined)));
-    if (nobody.bench.renewed.length > 0) {
-      unearned.push(route);
-    }
-  }
-  return [
-    ...saying('transport/renewal-dropped', 'des jetons neufs laissés au service', dropped),
-    ...saying(
-      'transport/renewal-unearned',
-      'des jetons neufs pris par des requêtes qui n’en portaient aucun',
-      unearned,
-    ),
-  ];
-};
-
 /**
  * Whether a client of the service ends every request, names every failure by its cause, speaks for itself alone,
- * speaks for a reader who signed in, passes on the token the service slides theirs to, and asks only the addresses
- * the official client was seen to ask — on every route it reads, with nobody signed in and with a reader who is.
+ * speaks for a reader who signed in, and asks only the addresses the service was seen to answer — on every route it
+ * reads, with nobody signed in and with a reader who is.
  *
  * The client is handed in rather than reached for, so a fixture can hand in one that sets no deadline, or lets its
  * deadline pass doing nothing, or keeps a connection it gave up on, or names every failure alike, or reads a dead
- * token as a refusal, or borrows the official client's name, or carries a token no login earned, or leaves a
- * signed-in reader's token behind, or drops the token the service slides it to, or takes one handed to nobody, or
- * asks an address of its own making — or does any of it on one route alone — and read the code that comes back.
+ * token as a refusal or a refusal as a dead token, or borrows the official client's name, or carries a token no login earned, or leaves a
+ * signed-in reader's token behind, or asks an address of its own making — or does any of it on one route alone — and
+ * read the code that comes back.
  */
 export const judgeTransport = async (make: Make): Promise<readonly Finding<TransportCode>[]> => {
   const rounds = await askedBothWays(make);
@@ -495,9 +446,9 @@ export const judgeTransport = async (make: Make): Promise<readonly Finding<Trans
     ...(await deadline(make)),
     ...(await causes(make)),
     ...(await staleness(make)),
+    ...(await entitlement(make)),
     ...honesty(rounds),
     ...named(rounds),
-    ...(await renewal(make)),
     ...addresses(rounds),
   ];
 };

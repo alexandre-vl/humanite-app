@@ -8,29 +8,23 @@ import { STORAGE_KEYS, storage } from '#lib/storage';
 import type { StateStorage } from '#lib/storage';
 import { forgetThePaperWhenTheReaderChanges } from './paper';
 
-const IDENTITY = {
-  appId: 300,
-  appSecret: 'secret-pour-le-test',
-  device: { description: 'un téléphone', os: 'TestOS 1', token: { crypt_mode: 'jdly', crypt_value: 'deadbeef' } },
-};
-
 const CREDENTIALS = { login: 'lecteur@example.org', password: 'un-mot-de-passe' };
 
-/** The two exchanges of a connection, answered as the service answers them when they work. */
-const OPENED = {
-  abortable: () => ({ signal: 0, abort: () => undefined }),
-  after: () => () => undefined,
-  post: async (address: string) =>
-    Promise.resolve({
-      status: 200,
-      header: () => null,
-      text: async (): Promise<string> =>
-        Promise.resolve(
-          address.endsWith('/user/login')
-            ? JSON.stringify({ x_user_token: 'jeton-de-labonne' })
-            : JSON.stringify({ x_anonymous_token: 'anon-123' }),
-        ),
-    }),
+/** A walk to a token the journal answers as it answers one that works, `opens` times, then refuses. */
+const opening = (opens: number) => {
+  let logins = 0;
+  return {
+    abortable: () => ({ signal: 0, abort: () => undefined }),
+    after: () => () => undefined,
+    hop: async () => {
+      logins += 1;
+      const end =
+        logins > opens
+          ? 'https://api.humanite.fr/v1/qiota/callback?error=bad_credential'
+          : 'humanite://auth/callback?access_token=jeton-de-labonne';
+      return Promise.resolve({ status: 302, header: (name: string) => (name === 'location' ? end : null) });
+    },
+  };
 };
 
 /** A reader whose token this test can move, over a disk it holds in memory. */
@@ -47,39 +41,13 @@ const inMemory = (): StateStorage => {
   };
 };
 
-const aReader = (): Reader => createReader(IDENTITY, OPENED, inMemory(), inMemory());
+const aReader = (): Reader => createReader(opening(Infinity), inMemory(), inMemory());
 
 /**
- * A reader that signs in once, then whose service refuses every later login — a session that cannot be reopened, as
- * after a password change. The first login earns a token; a reopen's login is refused, so the door forgets the token.
+ * A reader that signs in once, then whom the journal refuses at every later login — a session that cannot be reopened,
+ * as after a password change. The first login earns a token; a reopen's login is refused, so the door forgets the token.
  */
-const aReaderThatCannotReopen = (): Reader => {
-  let logins = 0;
-  const posting = {
-    abortable: () => ({ signal: 0, abort: () => undefined }),
-    after: () => () => undefined,
-    post: async (address: string) => {
-      const login = address.endsWith('/user/login');
-      if (login) {
-        logins += 1;
-      }
-      const refused = login && logins > 1;
-      return Promise.resolve({
-        status: refused ? 401 : 200,
-        header: () => null,
-        text: async (): Promise<string> =>
-          Promise.resolve(
-            login
-              ? refused
-                ? JSON.stringify({ error: { code: 10053, message: 'Customer login failed' } })
-                : JSON.stringify({ x_user_token: 'jeton-de-labonne' })
-              : JSON.stringify({ x_anonymous_token: 'anon-123' }),
-          ),
-      });
-    },
-  };
-  return createReader(IDENTITY, posting, inMemory(), inMemory());
-};
+const aReaderThatCannotReopen = (): Reader => createReader(opening(1), inMemory(), inMemory());
 
 /** A page of the paper, as a reading under one reader leaves it in the cache. */
 const PAGE = ['articles', 'one', '3868546'] as const;
@@ -127,12 +95,13 @@ describe('forgetThePaperWhenTheReaderChanges', () => {
     cache.setQueryData(PAGE, { corps: 'payé' });
     storage.set(STORAGE_KEYS.queryCache, 'les pages payées');
     const refusing: ContentApi = {
-      getSections: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
-      getFeed: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
-      getLiveFeed: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
-      getArticle: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
-      findArticle: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
-      search: async () => Promise.reject(new ContentApiError('expired', 'statut 403')),
+      getSections: async () => Promise.reject(new ContentApiError('expired', 'statut 401')),
+      getFeed: async () => Promise.reject(new ContentApiError('expired', 'statut 401')),
+      getLiveFeed: async () => Promise.reject(new ContentApiError('expired', 'statut 401')),
+      getArticle: async () => Promise.reject(new ContentApiError('expired', 'statut 401')),
+      getRecording: async () => Promise.reject(new ContentApiError('expired', 'statut 401')),
+      findArticle: async () => Promise.reject(new ContentApiError('expired', 'statut 401')),
+      search: async () => Promise.reject(new ContentApiError('expired', 'statut 401')),
     };
     await expect(forgettingDeadTokens(refusing, reader).getFeed({})).rejects.toMatchObject({ code: 'expired' });
     expect(reader.token()).toBeUndefined();
@@ -141,7 +110,7 @@ describe('forgetThePaperWhenTheReaderChanges', () => {
   });
 
   /**
-   * The other side, and the reason the >2h fix is safe for the cache: a dead token the app reopens is the same
+   * The other side, and the reason a reopening is safe for the cache: a dead token the app reopens is the same
    * subscriber, so the paper they were reading stays. Only a token the app cannot reopen drops it.
    */
   it('garde le journal quand un jeton mort est rouvert', async () => {
@@ -157,34 +126,17 @@ describe('forgetThePaperWhenTheReaderChanges', () => {
       getFeed: async () => {
         calls += 1;
         return calls === 1
-          ? Promise.reject(new ContentApiError('expired', 'statut 403'))
+          ? Promise.reject(new ContentApiError('expired', 'statut 401'))
           : Promise.resolve({ items: [], nextCursor: null });
       },
       getLiveFeed: async () => Promise.resolve({ items: [], nextCursor: null }),
       getArticle: async () => Promise.reject(new ContentApiError('not-found', 'rien')),
+      getRecording: async () => Promise.reject(new ContentApiError('not-found', 'rien')),
       findArticle: async () => Promise.resolve(null),
       search: async () => Promise.resolve({ items: [], nextCursor: null }),
     };
     await forgettingDeadTokens(dyingThenReopened, reader).getFeed({});
     expect(reader.token()).toBe('jeton-de-labonne');
-    expect(cache.getQueryData(PAGE)).toEqual({ corps: 'payé' });
-    expect(storage.getString(STORAGE_KEYS.queryCache)).toBe('les pages payées');
-  });
-
-  /**
-   * A token the service slid is the same reader one reply later, so the paper they were reading is still theirs. It
-   * is the reason a renewal tells no watcher: told as a change of reader, every request of a signed-in subscriber
-   * would empty the cache the request before it filled, and the app would re-read the page it was showing.
-   */
-  it('garde le journal quand le service a seulement renouvelé le jeton', async () => {
-    const reader = aReader();
-    const cache = aCache();
-    forgetThePaperWhenTheReaderChanges(reader, cache);
-    await reader.signIn(CREDENTIALS);
-    cache.setQueryData(PAGE, { corps: 'payé' });
-    storage.set(STORAGE_KEYS.queryCache, 'les pages payées');
-    reader.renew('jeton-de-labonne', 'jeton-suivant');
-    expect(reader.token()).toBe('jeton-suivant');
     expect(cache.getQueryData(PAGE)).toEqual({ corps: 'payé' });
     expect(storage.getString(STORAGE_KEYS.queryCache)).toBe('les pages payées');
   });
@@ -198,12 +150,13 @@ describe('forgetThePaperWhenTheReaderChanges', () => {
       emptied += 1;
     });
     const refusing: ContentApi = {
-      getSections: async () => Promise.reject(new ContentApiError('expired', '403')),
-      getFeed: async () => Promise.reject(new ContentApiError('expired', '403')),
-      getLiveFeed: async () => Promise.reject(new ContentApiError('expired', '403')),
-      getArticle: async () => Promise.reject(new ContentApiError('expired', '403')),
-      findArticle: async () => Promise.reject(new ContentApiError('expired', '403')),
-      search: async () => Promise.reject(new ContentApiError('expired', '403')),
+      getSections: async () => Promise.reject(new ContentApiError('expired', '401')),
+      getFeed: async () => Promise.reject(new ContentApiError('expired', '401')),
+      getLiveFeed: async () => Promise.reject(new ContentApiError('expired', '401')),
+      getArticle: async () => Promise.reject(new ContentApiError('expired', '401')),
+      getRecording: async () => Promise.reject(new ContentApiError('expired', '401')),
+      findArticle: async () => Promise.reject(new ContentApiError('expired', '401')),
+      search: async () => Promise.reject(new ContentApiError('expired', '401')),
     };
     const door = forgettingDeadTokens(refusing, reader);
     await Promise.allSettled([door.getFeed({}), door.getSections(), door.getLiveFeed({})]);

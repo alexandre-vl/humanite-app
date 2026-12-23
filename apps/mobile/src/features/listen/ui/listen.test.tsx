@@ -1,13 +1,19 @@
-import type { Article } from '@huma/contracts';
-import { ARTICLE_ID } from '@huma/contracts';
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { ContentApiError } from '@huma/contracts';
+import type { Article, Recording } from '@huma/contracts';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { content } from '#api';
 import { t } from '#i18n';
 import { firstArticle, renderWithCache } from '#lib/testing';
-import { passagesOf } from '../model/passages';
 import { listening, useListening } from '../model/store';
 import { ListenArticle, ListeningAccessory, ListeningCapsule, ListeningPlayer } from './listen';
+
+const getRecording = jest.spyOn(content, 'getRecording');
+
+beforeEach(() => {
+  // The journal is still answering, unless a test says what it answers.
+  getRecording.mockReturnValue(new Promise<Recording>(() => undefined));
+});
 
 afterEach(async () => {
   await act(() => {
@@ -15,32 +21,56 @@ afterEach(async () => {
   });
 });
 
+/** An article of the corpus, which records none, with the length the journal gives of one it recorded. */
+const recorded = async (): Promise<Article> => ({
+  ...(await firstArticle(content, 'un article ouvert', (each) => each.body.kind === 'open')),
+  audioSeconds: 482,
+});
+
 describe('article audio interface', () => {
-  it('opens an explicit explanation of server audio and keeps the article in the mini-player when collapsed', async () => {
-    const article = await firstArticle(
-      content,
-      'un article à écouter',
-      (each) => each.body.kind === 'open' && each.body.blocks.length > 0,
-    );
+  it('offers the recording with its length, and keeps the article in the mini-player when collapsed', async () => {
+    const article = await recorded();
     await renderWithCache(
       <>
-        <ListenArticle article={{ ...article, id: ARTICLE_ID.parse('3878193') }} />
+        <ListenArticle article={article} />
         <ListeningPlayer />
       </>,
     );
+    expect(screen.getByText(t('listen.length', { minutes: 8 }))).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: t('listen.action') }));
-    expect(screen.getByText(t('listen.intro.title'))).toBeTruthy();
-    expect(screen.getByRole('button', { name: t('listen.intro.action') })).toBeTruthy();
+    expect(getRecording).toHaveBeenLastCalledWith(article.id);
+    expect(screen.getByText(t('listen.time', { minutes: 8, seconds: '02' }))).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: t('listen.collapse') }));
-    expect(screen.queryByText(t('listen.intro.title'))).toBeNull();
+    expect(screen.queryByText(t('listen.continue'))).toBeNull();
     expect(screen.getByRole('button', { name: t('listen.open') })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: t('listen.close') }));
     expect(screen.queryByRole('button', { name: t('listen.open') })).toBeNull();
   });
-  it('offers no audio action for subscriber text the current reader has not received', async () => {
-    const article = await firstArticle(content, 'un corps retenu', (each) => each.body.kind === 'withheld');
-    await renderWithCache(<ListenArticle article={{ ...article, id: ARTICLE_ID.parse('3878193') }} />);
+  it('offers nothing for an article the journal did not record, nor for one it keeps from this reader', async () => {
+    const withheld = await firstArticle(content, 'un corps retenu', (each) => each.body.kind === 'withheld');
+    await renderWithCache(
+      <>
+        <ListenArticle article={{ ...(await recorded()), audioSeconds: undefined }} />
+        <ListenArticle article={{ ...withheld, audioSeconds: 482 }} />
+      </>,
+    );
     expect(screen.queryByRole('button', { name: t('listen.action') })).toBeNull();
+  });
+  it('tells a reader without a subscription why nothing plays, and offers no other try', async () => {
+    getRecording.mockRejectedValue(new ContentApiError('refused', 'réservé aux abonnés'));
+    await renderWithCache(<ListeningPlayer />);
+    await hear(true);
+    expect(await screen.findByText(t('listen.refused.message'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('listen.retry') })).toBeNull();
+  });
+  it('offers another try of a recording that did not come', async () => {
+    getRecording.mockRejectedValue(new ContentApiError('offline', 'hors ligne'));
+    await renderWithCache(<ListeningPlayer />);
+    await hear(true);
+    expect(await screen.findByText(t('listen.unavailable.message'))).toBeTruthy();
+    const asked = getRecording.mock.calls.length;
+    await fireEvent.press(screen.getByRole('button', { name: t('listen.retry') }));
+    expect(getRecording).toHaveBeenCalledTimes(asked + 1);
   });
   it('rides the tab bar with the title, the pause and the stop, once something is listened to', async () => {
     await renderWithCache(<ListeningAccessory inline={false} />);
@@ -55,7 +85,7 @@ describe('article audio interface', () => {
     await renderWithCache(<ListeningAccessory inline />);
     const article = await hear();
     expect(screen.getByText(article.title)).toBeTruthy();
-    expect(screen.getByRole('button', { name: t('listen.play') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('listen.pause') })).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('listen.close') })).toBeNull();
   });
   it('floats over an article that covers the bar with the same title, pause and stop the bar carried', async () => {
@@ -63,7 +93,7 @@ describe('article audio interface', () => {
     expect(screen.queryByRole('button', { name: t('listen.open') })).toBeNull();
     const article = await hear();
     expect(screen.getByRole('button', { name: t('listen.open'), value: { text: article.title } })).toBeTruthy();
-    expect(screen.getByRole('button', { name: t('listen.play') })).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('listen.pause') })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: t('listen.open') }));
     expect(useListening.getState().expanded).toBe(true);
     await act(() => {
@@ -74,16 +104,11 @@ describe('article audio interface', () => {
   });
 });
 
-const hear = async (): Promise<Article> => {
-  const article = await firstArticle(
-    content,
-    'un article à écouter',
-    (each) => each.body.kind === 'open' && each.body.blocks.length > 0,
-  );
+const hear = async (expanded = false): Promise<Article> => {
+  const article = await recorded();
   await act(() => {
-    const heard = { ...article, id: ARTICLE_ID.parse('3878193') };
-    listening.select(heard, passagesOf(heard));
-    listening.expand(false);
+    listening.select(article);
+    listening.expand(expanded);
   });
   return article;
 };

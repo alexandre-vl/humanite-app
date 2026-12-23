@@ -1,6 +1,7 @@
 import { BLOCK, judgeProse, readPlain, readProse, THE_BODY } from '@huma/contracts';
 import type { PlainReader, ProseCode, ProseReader } from '@huma/contracts';
 import { fixtureFactory } from '@huma/fixtures';
+import { isList, isRecord } from '@huma/unknown';
 
 const define = fixtureFactory<ProseCode>();
 
@@ -10,8 +11,8 @@ const define = fixtureFactory<ProseCode>();
  * The judging is real and the readings are not, for the same reason everywhere on this bench: a judging handed the
  * real readings can answer nothing but « the reading is in order », and that is what the package's own test says.
  * What a fixture shows is the other half — that the judging would have spoken had a tag, an entity, an aside, a
- * donation form, a swallowed line break or a loose edge survived — and the only way to show it is to hand it a
- * reading where one did.
+ * swallowed line break or a loose edge survived, or a box, a list or a note gone — and the only way to show it is to
+ * hand it a reading where one did.
  *
  * Two doors are judged and every fixture breaks exactly one of them, leaving the other real. A tag left in a
  * paragraph and a tag left in a title are the same defect and answer with the same code, so each is shown once,
@@ -23,8 +24,8 @@ const judged = (prose: ProseReader, plain: PlainReader) => async (): Promise<rea
 /** A reading of a body that gets it right and then reads one sentence too many. */
 const saying =
   (words: string): ProseReader =>
-  (html) => [
-    ...readProse(html),
+  (html, beside) => [
+    ...readProse(html, beside),
     ...BLOCK.array().parse([{ type: 'paragraph', spans: [{ type: 'text', text: words }] }]),
   ];
 
@@ -32,12 +33,30 @@ const saying =
  * A reading of a body that keeps, of a sentence, only the stretches holding a word — as this one did until a phone
  * showed two words soldered — and so drops what kept two runs apart when nothing but a break or a blank did.
  */
-const soldering: ProseReader = (html) =>
-  readProse(html).map((block) =>
+const soldering: ProseReader = (html, beside) =>
+  readProse(html, beside).map((block) =>
     block.type === 'paragraph' || block.type === 'quote'
       ? { ...block, spans: block.spans.filter((span) => span.text.trim() !== '') }
       : block,
   );
+
+/** What the service sends beside a body, with every block of one kind under a name no reading knows. */
+const unnamed = (node: unknown, kind: string): unknown => {
+  if (isList(node)) {
+    return node.map((child) => unnamed(child, kind));
+  }
+  if (!isRecord(node)) {
+    return node;
+  }
+  const { type, children } = node;
+  return { ...node, type: type === kind ? 'block:inconnu' : type, children: unnamed(children, kind) };
+};
+
+/** A reading of a body that does not know one kind of the blocks the service sends beside it, and so drops it. */
+const ignoring =
+  (kind: string): ProseReader =>
+  (html, beside) =>
+    readProse(html, { ...beside, tree: beside.tree.map((node) => unnamed(node, kind)) });
 
 export const PROSE_FIXTURES = [
   define(
@@ -65,12 +84,6 @@ export const PROSE_FIXTURES = [
     judged(saying(THE_BODY.elsewhere), readPlain),
   ),
   define(
-    'prose/donation-kept',
-    'une lecture qui garde l’appel au don qui clôt chaque article',
-    ['prose/donation-kept'],
-    judged(saying(THE_BODY.appeal), readPlain),
-  ),
-  define(
     'prose/break-glued',
     'une lecture qui laisse tomber le retour à la ligne et soude les deux mots qu’il sépare',
     ['prose/break-glued'],
@@ -84,15 +97,33 @@ export const PROSE_FIXTURES = [
   ),
   define(
     'prose/speaker-split',
-    'une lecture qui ne reconnaît pas la boîte d’un intervenant et en fait deux paragraphes épars',
+    'une lecture qui ne connaît pas le bloc d’un intervenant, et rend un débat sans dire qui y parle',
     ['prose/speaker-split'],
-    judged((html) => readProse(html.replaceAll('debater-component', 'debater-gone')), readPlain),
+    judged(ignoring('block:debater'), readPlain),
+  ),
+  define(
+    'prose/box-lost',
+    'une lecture qui ne connaît pas l’encadré que le service envoie à côté du texte',
+    ['prose/box-lost'],
+    judged(ignoring('block:encadre'), readPlain),
+  ),
+  define(
+    'prose/list-lost',
+    'une lecture qui ne connaît pas les listes, et en laisse tomber les points',
+    ['prose/list-lost'],
+    judged((html, beside) => readProse(html.replaceAll(/<\/?li>/gu, ''), beside), readPlain),
+  ),
+  define(
+    'prose/note-lost',
+    'une lecture qui ne rend pas les notes que le texte appelle',
+    ['prose/note-lost'],
+    judged((html, beside) => readProse(html, { ...beside, notes: [] }), readPlain),
   ),
   define(
     'prose/figure-lost',
     'une lecture qui laisse tomber l’image d’un corps et les mots écrits sous elle',
     ['prose/figure-lost'],
-    judged((html) => readProse(html).filter((block) => block.type !== 'image'), readPlain),
+    judged((html, beside) => readProse(html, beside).filter((block) => block.type !== 'image'), readPlain),
   ),
   define(
     'prose/edges-loose',

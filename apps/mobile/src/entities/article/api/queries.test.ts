@@ -106,7 +106,7 @@ describe('the article a link names', () => {
     return cache;
   };
 
-  /** The corpus's first article on the front: one the service reads, which a page of the site will name. */
+  /** The corpus's first article on the front: one the service reads, and will name behind a page of the site. */
   const firstOnTheFront = async (): Promise<ArticleSummary> => {
     const [first] = (await content.getFeed({})).items;
     if (first === undefined) {
@@ -137,8 +137,8 @@ describe('the article a link names', () => {
       expect(knownPieceOf(cacheOf(), PAGE)).toBeUndefined();
     });
 
-    /** What the site said of a page before stands, the number behind a page never changing. */
-    it('se souvient de ce que le site a dit d’une page, article ou non', async () => {
+    /** What the service said of a page before stands, the number behind a page never changing. */
+    it('se souvient de ce que le service a dit d’une page, article ou non', async () => {
       const first = await firstOnTheFront();
       const cache = cacheOf();
       jest.spyOn(content, 'findArticle').mockResolvedValueOnce(first.id).mockResolvedValueOnce(null);
@@ -151,8 +151,8 @@ describe('the article a link names', () => {
   });
 
   describe('linkedArticleQuery', () => {
-    /** A body points back at older pieces, which no list the app read holds: the site names them all. */
-    it('lit l’article que le site nomme derrière la page, et le range aussi sous son numéro', async () => {
+    /** A body points back at older pieces, which no list the app read holds: the service names them all. */
+    it('lit l’article que le service nomme derrière la page, et le range aussi sous son numéro', async () => {
       const first = await firstOnTheFront();
       const cache = cacheOf();
       const asked = jest.spyOn(content, 'findArticle').mockResolvedValue(first.id);
@@ -174,7 +174,7 @@ describe('the article a link names', () => {
     });
 
     /** The reading retries as any other; a step that retried inside it would multiply what the reader waits through. */
-    it('ne redemande le site qu’autant de fois que la lecture elle-même réessaie', async () => {
+    it('ne redemande le service qu’autant de fois que la lecture elle-même réessaie', async () => {
       const asked = jest.spyOn(content, 'findArticle').mockRejectedValue(new ContentApiError('offline', 'hors ligne'));
       await expect(cacheOf(1).query(linkedArticleQuery(PAGE))).rejects.toThrow(ContentApiError);
       expect(asked).toHaveBeenCalledTimes(2);

@@ -98,11 +98,10 @@ export const issueIdAt = (instant: Instant): IssueId => {
 };
 
 /**
- * A reading of the newsroom's clock written without its zone. The corpus writes `2026-09-10 08:30`; the journal's
- * service writes `2026-09-21T07:00:00` on its lists and `2026-09-21 07:00:00` on its front page — the same clock, in
- * three hands, none of them saying which clock it is.
+ * A reading of the newsroom's clock written without its zone, `2026-09-10 08:30`, as the corpus writes every hour it
+ * holds. The journal's own service names the zone of each of its own, and those are read as the instants they are.
  */
-const STAMP = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/u;
+const STAMP = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/u;
 
 /** How far the newsroom runs ahead of UTC at an instant, in milliseconds: an hour in winter, two in summer. */
 const offsetAt = (instant: number): number => {
@@ -126,24 +125,22 @@ export const instantAt = (stamp: string): Instant | null => {
   if (found === null) {
     return null;
   }
-  // The seconds are the one field a stamp may leave out; the corpus writes none.
-  const [, year = '', month = '', day = '', hour = '', minute = '', second = '00'] = found;
+  const [, year = '', month = '', day = '', hour = '', minute = ''] = found;
   const written: Clock = {
     year: Number(year),
     month: Number(month),
     day: Number(day),
     hour: Number(hour),
     minute: Number(minute),
-    second: Number(second),
+    second: 0,
   };
-  const naive = Date.UTC(written.year, written.month - 1, written.day, written.hour, written.minute, written.second);
+  const naive = Date.UTC(written.year, written.month - 1, written.day, written.hour, written.minute);
   const read = new Date(naive);
   const rolled =
     read.getUTCFullYear() !== written.year ||
     read.getUTCMonth() !== written.month - 1 ||
     read.getUTCDate() !== written.day ||
     read.getUTCHours() !== written.hour ||
-    read.getUTCMinutes() !== written.minute ||
-    read.getUTCSeconds() !== written.second;
+    read.getUTCMinutes() !== written.minute;
   return rolled ? null : instantOf(naive - offsetAt(naive - offsetAt(naive)));
 };

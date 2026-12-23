@@ -24,12 +24,12 @@ test('every header the client sends is plain ASCII', () => {
 });
 
 /**
- * The one status that means two opposite things. Asked for by nobody, a refusal says the thing is kept for
- * subscribers; asked for under a reader's own token, it says the token is dead — and only the second is mended by the
- * reader doing something.
+ * The one status that means two opposite things. Asked for by nobody, a 401 says the thing is kept for subscribers;
+ * asked for under a reader's own token, it says the token is dead — and only the second is mended by the reader doing
+ * something. A 403 says the first to anyone: read as a dead token, it would sign out a reader who has not subscribed.
  */
-test('a refusal under a reader’s own token is their connection expiring, not the thing being withheld', () => {
-  expect([401, 403].map((status) => causeOf(status, true))).toEqual(['expired', 'expired']);
+test('a 401 under a reader’s own token is their connection expiring, and a 403 the thing being withheld', () => {
+  expect([401, 403].map((status) => causeOf(status, true))).toEqual(['expired', 'refused']);
   expect([404, 503, 400].map((status) => causeOf(status, true))).toEqual(['not-found', 'unavailable', 'malformed']);
   expect(causeOf(200, true)).toBeUndefined();
 });

@@ -40,8 +40,6 @@ export const ICONS = {
   pause: { ios: 'pause.fill', android: 'pause' },
   backward: { ios: 'gobackward.15', android: 'replay' },
   forward: { ios: 'goforward.15', android: 'forward_media' },
-  previous: { ios: 'backward.end.fill', android: 'skip_previous' },
-  following: { ios: 'forward.end.fill', android: 'skip_next' },
   collapse: { ios: 'chevron.down', android: 'keyboard_arrow_down' },
   download: { ios: 'arrow.down.circle', android: 'download' },
   play: { ios: 'play.fill', android: 'play_arrow' },

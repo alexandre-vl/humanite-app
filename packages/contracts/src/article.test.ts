@@ -46,7 +46,7 @@ test('ARTICLE_SUMMARY takes what the journal actually files, which no bound woul
   expect(ARTICLE_SUMMARY.safeParse({ ...validSummary, title: 'T'.repeat(226) }).success).toBe(true);
   const bare = Object.fromEntries(Object.entries(validSummary).filter(([field]) => field !== 'standfirst'));
   expect(ARTICLE_SUMMARY.safeParse(bare).success).toBe(true);
-  // A whole route of the service signs nothing: fifty-five items of one capture came with no name at all.
+  // An item may come with no name at all, and it is an item still.
   const unsigned = Object.fromEntries(Object.entries(validSummary).filter(([field]) => field !== 'byline'));
   expect(ARTICLE_SUMMARY.safeParse(unsigned).success).toBe(true);
 });
@@ -107,7 +107,7 @@ test('HERO names its picture, and the words under it when there are any', () => 
 /**
  * The blocker this shape removed: a picture could only be a key of the corpus, which is built on the corpus's own id
  * grammar, so no item of the journal could ever carry one — and nothing failed to say so, every real item simply came
- * through bare. Its picture is an address, and the journal sets no credit under it and often no caption either.
+ * through bare. Its picture is an address, and the journal does not always set a caption or a credit under it.
  */
 test('HERO takes a picture of the journal, with nothing written under it', () => {
   const url = 'https://www.humanite.fr/wp-content/uploads/2026/09/x.jpg?w=1200';
@@ -117,16 +117,25 @@ test('HERO takes a picture of the journal, with nothing written under it', () =>
   ).toBe(true);
 });
 
-/** A film of the journal is on YouTube, in one of the three shapes the service links them in, and nowhere else. */
+/** A film of the journal is on Dailymotion or on YouTube, in one of the shapes the service links them in. */
 test('FILM takes a film of the journal where it lives, and nothing else', () => {
   for (const url of [
+    'https://dai.ly/xbzizmm',
+    'https://www.dailymotion.com/video/xbzizmm',
     'https://youtu.be/KCUigtb6V6E',
     'https://www.youtube.com/watch?v=dfZt_ZVhtus',
     'https://youtube.com/shorts/dfZt_ZVhtus',
   ]) {
     expect(FILM.safeParse({ url }).success).toBe(true);
   }
-  for (const url of ['https://vimeo.com/123', 'https://youtu.be/', 'http://youtu.be/KCUigtb6V6E']) {
+  for (const url of [
+    'https://vimeo.com/123',
+    'https://youtu.be/',
+    'http://youtu.be/KCUigtb6V6E',
+    'https://dai.ly/',
+    'https://www.dailymotion.com/lhumanite',
+    'https://dai.ly.example.org/xbzizmm',
+  ]) {
     expect(FILM.safeParse({ url }).success).toBe(false);
   }
 });

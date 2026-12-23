@@ -154,7 +154,7 @@ function Alerts(): ReactNode {
  *
  * A build that reads the simulated corpus opens no connection at all, so it draws nothing here rather than a row that
  * would refuse: a button leading to a refusal is the same broken promise as a button leading nowhere. Every build
- * that reads the service carries what it takes to open one and offers it (ADR-0040).
+ * that reads the service carries what it takes to open one and offers it (ADR-0048).
  */
 function Subscription(): ReactNode {
   const { offered, connection, signOut } = useReaderSession();

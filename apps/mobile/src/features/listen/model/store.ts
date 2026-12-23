@@ -1,11 +1,17 @@
-import { create } from 'zustand';
 import { isRecord } from '@huma/unknown';
-import { openSpeech } from '#api';
+import { create } from 'zustand';
+import { content } from '#api';
 import { STORAGE_KEYS, storage } from '#lib/storage';
 import { createListening, EMPTY_LISTENING } from './controller';
 import type { Listening, Resume } from './controller';
 
 export const useListening = create<Listening>(() => EMPTY_LISTENING);
+
+/**
+ * The version of what is kept of a listening. The two before it named the readings the app made itself of an article,
+ * which no recording of the journal answers to (ADR-0044): a phone that still holds one starts afresh.
+ */
+const VERSION = 3;
 
 const restored = (): Resume | null => {
   const stored = storage.getString(STORAGE_KEYS.listening);
@@ -16,13 +22,12 @@ const restored = (): Resume | null => {
     const data: unknown = JSON.parse(stored);
     if (
       !isRecord(data) ||
-      data['version'] !== 2 ||
+      data['version'] !== VERSION ||
       typeof data['key'] !== 'string' ||
-      typeof data['seconds'] !== 'number'
+      typeof data['seconds'] !== 'number' ||
+      !Number.isFinite(data['seconds']) ||
+      data['seconds'] < 0
     ) {
-      return null;
-    }
-    if (!Number.isFinite(data['seconds']) || data['seconds'] < 0) {
       return null;
     }
     return { key: data['key'], seconds: data['seconds'] };
@@ -30,43 +35,33 @@ const restored = (): Resume | null => {
     return null;
   }
 };
+
 let saved = '';
-let audio: ReturnType<typeof import('#lib/audio').createAudioSession> | null = null;
-let audioModule: Promise<typeof import('#lib/audio')> | null = null;
-const prepareAudio = async (): Promise<typeof import('#lib/audio')> => {
-  audioModule ??= import('#lib/audio').catch((error: unknown) => {
-    audioModule = null;
+let audio: Promise<typeof import('#lib/audio')> | null = null;
+
+/** The native player's module, loaded at the first listening and not at the start of the app. */
+const loadAudio = async (): Promise<typeof import('#lib/audio')> => {
+  audio ??= import('#lib/audio').catch((error: unknown) => {
+    audio = null;
     throw error;
   });
-  return audioModule;
+  return audio;
 };
-let audioVersion = 0;
+
 export const listening = createListening(
   {
-    consented: () => storage.getString(STORAGE_KEYS.audioConsent) === 'yes',
-    engine: async (article) => {
-      storage.set(STORAGE_KEYS.audioConsent, 'yes');
-      // Consent is already given. Load native playback while the server checks rights.
-      void prepareAudio().catch(() => undefined);
-      return Promise.resolve(openSpeech(article.id));
+    recording: async (id) => {
+      // The player loads while the service answers. A module that fails to load says so when it is asked to play.
+      void loadAudio().catch(() => undefined);
+      return content.getRecording(id);
     },
-    releaseAudio: () => {
-      audioVersion += 1;
-      audio?.close();
-      audio = null;
-    },
-    player: async (recording, title, update) => {
-      const version = audioVersion;
-      const { createAudioSession } = await prepareAudio();
-      if (version !== audioVersion) {
-        throw new Error('Audio session cancelled');
-      }
-      audio ??= createAudioSession();
-      return audio.open(recording, title, update);
+    player: async (address, title, update, signal) => {
+      const { openAudio } = await loadAudio();
+      return openAudio(address, title, update, signal);
     },
     resume: restored,
     remember: (resume) => {
-      const next = JSON.stringify({ version: 2, ...resume, seconds: Math.floor(resume.seconds) });
+      const next = JSON.stringify({ version: VERSION, key: resume.key, seconds: Math.floor(resume.seconds) });
       if (next !== saved) {
         storage.set(STORAGE_KEYS.listening, next);
         saved = next;

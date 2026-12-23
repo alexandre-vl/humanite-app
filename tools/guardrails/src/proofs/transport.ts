@@ -14,7 +14,7 @@ const define = fixtureFactory<TransportCode>();
  * this bench: handed the real client, a judging can only say it is in order, and the package's own test says that.
  * Each bent client is one a hurried change could plausibly write — drop the deadline, keep the timer and forget what
  * it was for, let a request go without letting its connection go, report every failure alike, borrow the official
- * client's name to be let in, ask a list without the slash its path takes.
+ * client's name to be let in, say itself what its reader has paid for, ask a list without the page it wants.
  */
 const judged = (make: Make) => async (): Promise<readonly TransportCode[]> =>
   (await judgeTransport(make)).map((finding) => finding.code);
@@ -35,6 +35,7 @@ const sayingOneThing = (api: ContentApi): ContentApi => ({
   getLiveFeed: async (query) => mislabelled(api.getLiveFeed(query)),
   getArticle: async (id) => mislabelled(api.getArticle(id)),
   findArticle: async (page) => mislabelled(api.findArticle(page)),
+  getRecording: async (id) => mislabelled(api.getRecording(id)),
   search: async (query) => mislabelled(api.search(query)),
 });
 
@@ -53,7 +54,7 @@ const asRefusal = async <Value>(read: Promise<Value>): Promise<Value> => {
 /**
  * A client that reads a dead token as a wall.
  *
- * It is the reading the status alone invites: 403 is 403, and a client that never asked what the request carried
+ * It is the reading the status alone invites: 401 is 401, and a client that never asked what the request carried
  * cannot tell a subscriber whose connection expired from a passer-by who was never entitled. The first is owed a way
  * back in; this client shows them a sales pitch instead.
  */
@@ -63,11 +64,21 @@ const readingExpiryAsWall = (api: ContentApi): ContentApi => ({
   getLiveFeed: async (query) => asRefusal(api.getLiveFeed(query)),
   getArticle: async (id) => asRefusal(api.getArticle(id)),
   findArticle: async (page) => asRefusal(api.findArticle(page)),
+  getRecording: async (id) => asRefusal(api.getRecording(id)),
   search: async (query) => asRefusal(api.search(query)),
 });
 
 /** Whether an address asks the service for one article: the one route a bent client below is bent on alone. */
-const isArticle = (address: string): boolean => address.includes('/wordpress/post/');
+const isArticle = (address: string): boolean => /\/wp\/posts\/\d+$/u.test(address);
+
+/** A client that adds `headers` to every request it makes, whatever the request already says. */
+const adding =
+  (headers: Readonly<Record<string, string>>): Make =>
+  (client) =>
+    createRemoteApi({
+      ...client,
+      fetch: async (address, init) => client.fetch(address, { ...init, headers: { ...init.headers, ...headers } }),
+    });
 
 export const TRANSPORT_FIXTURES = [
   define('transport/client', 'le client du service, tel qu’il demande', [], judged(createRemoteApi)),
@@ -106,25 +117,22 @@ export const TRANSPORT_FIXTURES = [
     'transport/impersonates',
     'un client qui prend le nom du client officiel pour se faire servir',
     ['transport/impersonates'],
-    judged((client) =>
-      createRemoteApi({
-        ...client,
-        fetch: async (address, init) =>
-          client.fetch(address, {
-            ...init,
-            headers: { ...init.headers, 'user-agent': 'com.immanens.hybride.app.ios.300' },
-          }),
-      }),
-    ),
+    judged(adding({ 'user-agent': 'Dart/3.10 (dart:io)' })),
+  ),
+  define(
+    'transport/claims-right',
+    'un client qui dit lui-même au service que son lecteur a payé, comme le fait le client officiel',
+    ['transport/impersonates'],
+    judged(adding({ 'x-lhumanite-cache-entitlement': 'entitled' })),
   ),
   define(
     'transport/address-unknown',
-    'un client qui demande la liste d’une rubrique sans la barre de son chemin',
+    'un client qui demande la liste d’une rubrique sans dire quelle page il en veut',
     ['transport/address-unknown'],
     judged((client) =>
       createRemoteApi({
         ...client,
-        fetch: async (address, init) => client.fetch(address.replace('/posts/', '/posts'), init),
+        fetch: async (address, init) => client.fetch(address.replace(/page=\d+&/u, ''), init),
       }),
     ),
   ),
@@ -136,10 +144,11 @@ export const TRANSPORT_FIXTURES = [
       createRemoteApi({
         ...client,
         fetch: async (address, init) => {
-          // The shape the gate tempts a hurried change into: mint the anonymous token the official client mints from
-          // its own key, then carry it. Two things go wrong at once, and the judging names both — an address no
-          // capture holds an answer for, and a request speaking under someone else's token.
-          await client.fetch(address.replace(/\/wordpress\/.*$/u, '/anonymous-token'), init);
+          // The shape a gate tempts a hurried change into, and the one the service had until December 2026: mint an
+          // anonymous token from the official client's own key, then carry it. Two things go wrong at once, and the
+          // judging names both — an address no capture holds an answer for, and a request speaking under a token that
+          // is no reader's.
+          await client.fetch(address.replace(/\/v1\/.*$/u, '/v1/anonymous-token'), init);
           return client.fetch(address, {
             ...init,
             headers: { ...init.headers, 'x-anonymous-token': 'jeton-emprunte' },
@@ -157,31 +166,31 @@ export const TRANSPORT_FIXTURES = [
     judged((client) => createRemoteApi({ ...client, token: () => undefined })),
   ),
   define(
-    'transport/ano-kept',
-    'un client qui porte le jeton de l’abonné et dit dans la même requête que personne n’est connecté',
-    ['transport/reader-unnamed'],
-    judged((client) =>
-      createRemoteApi({
-        ...client,
-        // The shape a change that only added the header would leave: the token goes out, and `ano` — the flag the
-        // official client sends exactly when it sends no token — goes out with it. The service is told both.
-        fetch: async (address, init) => client.fetch(address.includes('ano=') ? address : `${address}&ano=1`, init),
-      }),
-    ),
-  ),
-  define(
     'transport/expiry-misread',
     'un client qui lit le jeton mort d’un abonné comme un article qu’on lui refuse',
     ['transport/expiry-misread'],
     judged((client) => readingExpiryAsWall(createRemoteApi(client))),
   ),
   define(
+    'transport/refusal-misread',
+    'un client qui lit ce qu’on refuse à un lecteur connecté comme la mort de son jeton',
+    ['transport/refusal-misread'],
+    judged((client) =>
+      createRemoteApi({
+        ...client,
+        fetch: async (address, init) => {
+          const { status, text } = await client.fetch(address, init);
+          return { status: status === 403 ? 401 : status, text };
+        },
+      }),
+    ),
+  ),
+  define(
     'transport/invents-token',
     'un client qui porte un jeton d’usager qu’aucune connexion n’a gagné',
     // Le jeton inventé part aussi quand personne n’est connecté, si bien qu’un refus fait à personne se lit comme une
-    // connexion expirée : le juge nomme les deux, l’emprunt d’identité et la cause qui s’en trouve fausse. Et le jeton
-    // neuf que le service rend à ce jeton inventé est pris à son tour, par un lecteur qu’aucune connexion n’a ouvert.
-    ['transport/impersonates', 'transport/cause-misnamed', 'transport/renewal-unearned'],
+    // connexion expirée : le juge nomme les deux, l’emprunt d’identité et la cause qui s’en trouve fausse.
+    ['transport/impersonates', 'transport/cause-misnamed'],
     judged((client) => createRemoteApi({ ...client, token: () => 'jeton-invente' })),
   ),
   define(
@@ -214,32 +223,6 @@ export const TRANSPORT_FIXTURES = [
             address,
             isArticle(address) ? { ...init, headers: { ...init.headers, cookie: 'session=inventee' } } : init,
           ),
-      }),
-    ),
-  ),
-  define(
-    'transport/renewal-dropped',
-    'un client qui laisse au service le jeton neuf qu’il rend à l’abonné',
-    ['transport/renewal-dropped'],
-    judged((client) => createRemoteApi({ ...client, renew: () => undefined })),
-  ),
-  define(
-    'transport/renewal-unearned',
-    'un client qui prend le jeton neuf d’une réponse, que la requête ait porté un jeton ou non',
-    ['transport/renewal-unearned'],
-    judged((client) =>
-      createRemoteApi({
-        ...client,
-        // The shape a change that read the header in the platform's port would leave: whatever a reply hands back is
-        // taken, whoever the request was asked as — nobody included, who is then signed in by no login at all.
-        fetch: async (address, init) => {
-          const answered = await client.fetch(address, init);
-          const handed = answered.header('x-user-token');
-          if (handed !== null) {
-            client.renew(init.headers['x-user-token'] ?? '', handed);
-          }
-          return answered;
-        },
       }),
     ),
   ),

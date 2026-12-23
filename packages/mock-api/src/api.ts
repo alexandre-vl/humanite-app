@@ -9,6 +9,7 @@ import type {
   IssueSummary,
   Page,
   PageQuery,
+  Recording,
   SearchQuery,
   Section,
 } from '@huma/contracts';
@@ -118,8 +119,8 @@ const find = (id: ArticleId): Article => ARTICLE.parse(CORPUS.find((each) => eac
 /**
  * An article as a reader who holds no subscription is given it: whole when it is free, its body withheld when it is not.
  *
- * That is the reader the app is today: nobody signs in, and the journal's service, which answers `right: false` on
- * every reserved item it lists to such a reader, serves the body to subscribers alone. The mock is that reader too, so
+ * That is the reader the app is today: nobody signs in, and the journal's service, which answers `paywalled: true`
+ * on every reserved item it lists to such a reader, serves the body to subscribers alone. The mock is that reader too, so
  * what a reserved article shows is what the app will show of one — its head, and the call to subscribe.
  */
 const asAnonymous = (article: Article): Article =>
@@ -144,10 +145,14 @@ export const contentApi: ContentApi & Required<Pick<ContentApi, 'getIssues'>> = 
           ),
     );
   },
-  getLiveFeed: async (): Promise<Page<ArticleSummary>> => Promise.resolve(whole(CHRONOLOGICAL, SERVICE_PAGES.wire)),
+  getLiveFeed: async (query: PageQuery): Promise<Page<ArticleSummary>> =>
+    Promise.resolve(pageOf(CHRONOLOGICAL, query, SERVICE_PAGES.wire)),
   getArticle: async (id: ArticleId): Promise<Article> => Promise.resolve(asAnonymous(find(id))),
   // The corpus has no site, and its pieces no page on one: no address names them.
   findArticle: async (): Promise<ArticleId | null> => Promise.resolve(null),
+  // Nobody ever read a piece of the corpus aloud, and none of them says it was: no screen comes to ask this.
+  getRecording: async (id: ArticleId): Promise<Recording> =>
+    Promise.reject(new ContentApiError('not-found', `aucun enregistrement dans le corpus : ${id}`)),
   getIssues: async (): Promise<readonly IssueSummary[]> => Promise.resolve(SHELF),
   search: async (query: SearchQuery): Promise<Page<ArticleSummary>> => {
     const needle = fold(query.text);

@@ -94,7 +94,7 @@ type ArticleScreenProps = Readonly<{
  *
  * A link inside the body goes where `linkDestinationOf` says, decided at the touch: an article the app knows of opens
  * as a card opens it, a page of the journal nobody has named the piece of yet opens the screen that stands in for it
- * while the site names it, and anything else opens where it lives (`openPage`) — another site in the browser the app
+ * while the service names it, and anything else opens where it lives (`openPage`) — another site in the browser the app
  * shows over itself, a page of the journal in the reader's own, where their connection to the journal is read. The
  * screen is where that is decided: the article knows it is sending a reader somewhere, never where.
  *
@@ -157,7 +157,8 @@ function ArticleScreen({ reading, id, site }: ArticleScreenProps): ReactNode {
         <FigureLinkContext value={pictureLink}>
           <ArticleReader
             reading={reading}
-            audio={article === undefined ? null : <ListenArticle article={article} />}
+            // The journal hands its recordings to its subscribers alone, so nobody else is offered one (ADR-0044).
+            audio={article !== undefined && connection === 'in' ? <ListenArticle article={article} /> : null}
             known={read ?? kept}
             onFollow={follow}
             onSignIn={
@@ -209,8 +210,8 @@ const leave = (): void => {
  * The article a link inside another one points at, by the page of the journal it names (ADR-0046).
  *
  * It is pushed at the touch, before anyone knows which piece the page carries, and stands in for the article the way
- * an article reached by a link always has — the ghost of a whole page under the bar — while the site names the piece
- * and the service reads it. Both are the one reading, so a reader sees a single wait, and a failure is said in place,
+ * an article reached by a link always has — the ghost of a whole page under the bar — while the service names the
+ * piece, then reads it. Both are the one reading, so a reader sees a single wait, and a failure is said in place,
  * in the words any reading uses and with another try where one could answer, rather than the reader sent out of the
  * app to a site that cannot be reached either. Going back leaves the reading behind: nothing is pushed once it lands.
  *

@@ -13,7 +13,7 @@ export type Opening =
  * Where the reader stands, read off the token itself rather than remembered beside it.
  *
  * The two could not drift while only this store moved the token. They can now: a reading the service refuses under a
- * dead token makes the door forget it (ADR-0033, R9), with nobody having pressed anything, and a copy taken at the
+ * dead token makes the door forget it (ADR-0047, R9), with nobody having pressed anything, and a copy taken at the
  * first line would have gone on saying the reader was signed in for as long as the app ran.
  */
 const standing = (): Connection => (READER.token() === undefined ? 'out' : 'in');

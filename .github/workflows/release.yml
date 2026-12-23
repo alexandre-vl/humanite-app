@@ -1,7 +1,7 @@
 # Une release sort d'un tag vX.Y.Z posé sur un commit de main dont la CI est verte, et dont l'app porte la même
-# version (apps/mobile/app.config.ts). Elle publie ce que la CI construit — la variante de service, qui ouvre la
-# connexion de l'abonné sous la clé publique du client (ADR-0040) — : l'APK Android signé par la clé de release, l'app
-# pour le simulateur iOS, leurs sommes SHA-256 et une attestation de provenance.
+# version (apps/mobile/app.config.ts). Elle publie ce que la CI construit — la variante de service, qui lit le journal
+# et ouvre la connexion de l'abonné (ADR-0047, ADR-0048) — : l'APK Android signé par la clé de release, l'app pour le
+# simulateur iOS, leurs sommes SHA-256 et une attestation de provenance.
 name: Release
 
 on:
@@ -255,7 +255,8 @@ jobs:
           ### Installer
 
           - **Android 7 et plus** (arm64) : `humanite-@VERSION@-android-arm64.apk`, en autorisant l'installation depuis cette source.
-          - **Simulateur iOS** d'un Mac : `tar -xzf humanite-@VERSION@-ios-simulator.tar.gz`, puis `xcrun simctl install booted LHumanit.app`. Aucune build pour iPhone : elle demanderait un compte Apple Developer et une publication.
+          - **Simulateur iOS** d'un Mac : `tar -xzf humanite-@VERSION@-ios-simulator.tar.gz`, puis `xcrun simctl install booted LHumanit.app`.
+          - **iPhone** : la même version sort en [bêta publique TestFlight](https://testflight.apple.com/join/uTZS495W), après la relecture d'Apple.
 
           ### Vérifier
 
